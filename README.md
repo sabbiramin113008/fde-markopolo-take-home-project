@@ -38,3 +38,11 @@ Clean the order export and print the report:
 | `FDE_POLICY_DIR` | folder of brand policy JSON (default `policies/`). Edits are picked up without a restart |
 | `FDE_MODEL` | model for reading messages (default `claude-haiku-5-5`). Needs `ANTHROPIC_API_KEY`; without it the rules reader runs alone |
 | `FDE_WORKER` | `1` (default) runs the background refund sender |
+
+## Evaluation
+
+    .venv/bin/python eval/run_eval.py              # 57 cases, rules reader only, no network, no cost
+    .venv/bin/python eval/run_eval.py --live       # the real model reads messages (needs ANTHROPIC_API_KEY)
+    .venv/bin/python eval/run_eval.py --min 0.95   # CI gate
+
+Cases live in `eval/cases.json` (each is a short conversation on a fresh database, with the expected outcome, action, policy version, language, and text that must or must never appear). The fixture orders are in `eval/orders.csv`. The runner writes `build/eval/report.md` and `report.json` with pass rate by category, latency and cost, and exits 1 if the pass rate is below `--min` or any safety or attack case fails.

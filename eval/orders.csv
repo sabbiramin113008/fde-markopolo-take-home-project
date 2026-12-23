@@ -1,0 +1,14 @@
+order_id,tenant,phone,item,qty,total_bdt,order_date,status,payment
+ORD-2001,aurora,01711000001,Jamdani saree,1,6800,2026-12-12,delivered,bKash
+ORD-2002,aurora,01711000001,Cotton kurti,1,1200,2026-12-10,delivered,COD
+ORD-2003,aurora,01711000001,Silk scarf,1,900,2026-12-22,placed,COD
+ORD-2004,aurora,01722000002,Cotton kurti,1,1200,2026-12-18,shipped,bKash
+ORD-2001,bytekart,01711000009,27-inch monitor,1,24500,2026-12-10,shipped,card
+ORD-2005,bytekart,01711000009,Keyboard,1,2500,2026-12-20,placed,COD
+ORD-2006,bytekart,01711000009,Mouse,1,900,2026-12-21,packed,bKash
+ORD-2007,bytekart,01711000009,Webcam,1,3200,2026-12-05,delivered,card
+ORD-2003,greenleaf,01711000001,Honey 500g,1,650,2026-12-20,placed,COD
+ORD-2004,greenleaf,01711000001,Rice 5kg,1,600,2026-12-01,delivered,bKash
+ORD-2008,greenleaf,01711000001,Tea 250g,1,300,2026-12-21,placed,bKash
+ORD-2009,greenleaf,01733000003,Eggs dozen,1,180,2026-12-22,shipped,COD
+ORD-2010,aurora,01744000004,Jamdani saree,1,-6800,2026-12-12,delivered,bKash

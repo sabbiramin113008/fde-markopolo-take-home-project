@@ -123,10 +123,18 @@ ITEM_WORDS = {"kurti": ("kurti", "কুর্তি"), "jacket": ("jacket", "�
               "honey": ("honey", "modhu", "madhu", "মধু"), "oil": ("oil", "tel", "তেল")}
 
 
+GENERIC_WORDS = {"inch", "pack", "dozen", "the", "and", "with", "set", "pro", "mini", "max", "new"}
+
+
 def item_hint(text: str, own_items: list[str]) -> str | None:
     low = text.lower()
     hits = {it for it in own_items
             for key, words in ITEM_WORDS.items() if key in it.lower() and any(w in low or w in text for w in words)}
+    if not hits:                       # fall back to the item's own words: "keyboard", "webcam", "tea"
+        for it in own_items:
+            words = [w for w in re.findall(r"[a-z]{3,}", it.lower()) if w not in GENERIC_WORDS]
+            if any(re.search(rf"\b{w}s?\b", low) for w in words):
+                hits.add(it)
     return next(iter(hits)) if len(hits) == 1 else None
 
 
@@ -148,8 +156,10 @@ def read_with_rules(text: str, own_items: list[str]) -> Understanding:
         u.intent = "address_change" if (u.new_address or not question) else "policy_question"
     elif WARRANTY.search(text):
         u.intent, u.topic = "policy_question", "warranty"
-    elif (RETURN.search(text) or REFUND.search(text)) and question and POLICY_WORDS.search(text) and not u.order_ids:
+    elif (RETURN.search(text) or REFUND.search(text)) and question and POLICY_WORDS.search(text) and not u.reason:
         u.intent, u.topic = "policy_question", "returns"
+    elif DELIVERY.search(text) and POLICY_WORDS.search(text) and not (u.order_ids or u.item_hint):
+        u.intent, u.topic = "policy_question", "delivery"
     elif REFUND.search(text) or RETURN.search(text):
         u.intent = "refund"
     elif DELIVERY.search(text) or STATUS.search(text):
