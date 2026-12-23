@@ -56,3 +56,7 @@ Starts the service and the client's flaky payment mock, fires 55 webhook calls a
 ## Deploy and release
 
 `Dockerfile` builds the service. `deploy/` holds the AWS stack (`cloudformation.yaml`), the server-side `deploy.sh` (health check, automatic rollback) and the steps in `deploy/README.md`. CI (`.github/workflows/ci.yml`) runs the tests and the evaluation gate. `release.yml` ships from `main` only if the gate passes. `rollback.yml` restores the previous image.
+
+## Submission documents
+
+`submission/` holds the Part B documents (architecture, code review, team plan, client message, postmortem) and the AI tools disclosure.
