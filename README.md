@@ -52,3 +52,7 @@ Cases live in `eval/cases.json` (each is a short conversation on a fresh databas
     .venv/bin/python loadtest/run_load.py          # about 1 minute
 
 Starts the service and the client's flaky payment mock, fires 55 webhook calls at the same instant (duplicates, a cancel sent 6 times, out-of-order seq, attacks), has two approvers click every pending refund at once, waits for the worker to pay through the provider's failures, then audits the provider: one refund per order, right amounts, nothing extra. Writes `build/load/report.md`. Exit code 1 if any check fails.
+
+## Deploy and release
+
+`Dockerfile` builds the service. `deploy/` holds the AWS stack (`cloudformation.yaml`), the server-side `deploy.sh` (health check, automatic rollback) and the steps in `deploy/README.md`. CI (`.github/workflows/ci.yml`) runs the tests and the evaluation gate. `release.yml` ships from `main` only if the gate passes. `rollback.yml` restores the previous image.

@@ -1,0 +1,24 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: {python: ["3.11", "3.12"]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}"}
+      - run: pip install -e ".[dev]"
+      - name: Unit and integration tests
+        run: python -W ignore -m unittest discover -s tests -t .
+      - name: Evaluation gate (blocks the release below 95%, or on any safety or attack failure)
+        run: python eval/run_eval.py --min 0.95
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.python == '3.12'
+        with: {name: eval-report, path: build/eval/}

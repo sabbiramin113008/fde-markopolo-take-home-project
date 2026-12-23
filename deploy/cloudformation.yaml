@@ -1,0 +1,145 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  FDE support agent. One small instance, one data volume for SQLite, a fixed IP, HTTPS through Caddy.
+  Deliberately small: the service is a single process on a single SQLite file (see README, limits).
+
+Parameters:
+  Image:
+    Type: String
+    Description: Container image to run first, for example ghcr.io/OWNER/fde-agent:SHA
+  RepoUrl:
+    Type: String
+    Description: Public https URL of the git repository that holds deploy/ (cloned onto the server)
+  RepoRef:
+    Type: String
+    Default: main
+  InstanceType:
+    Type: String
+    Default: t4g.small
+  AdminCidr:
+    Type: String
+    Default: ""
+    Description: Optional CIDR that may open port 22. Leave empty to disable SSH. Use SSM Session Manager instead.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: A public subnet in that VPC
+  SsmPrefix:
+    Type: String
+    Default: /fde
+
+Conditions:
+  OpenSsh: !Not [!Equals [!Ref AdminCidr, ""]]
+
+Resources:
+  Ip:
+    Type: AWS::EC2::EIP
+    Properties: {Domain: vpc}
+
+  IpAttach:
+    Type: AWS::EC2::EIPAssociation
+    Properties: {AllocationId: !GetAtt Ip.AllocationId, InstanceId: !Ref Server}
+
+  Sg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: FDE web
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+        - !If
+          - OpenSsh
+          - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref AdminCidr}
+          - !Ref AWS::NoValue
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+      Policies:
+        - PolicyName: read-fde-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [ssm:GetParameter, ssm:GetParameters]
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*
+
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref Role]}
+
+  Data:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      AvailabilityZone: !GetAtt Server.AvailabilityZone
+      Size: 10
+      VolumeType: gp3
+      Encrypted: true
+
+  Attach:
+    Type: AWS::EC2::VolumeAttachment
+    Properties: {InstanceId: !Ref Server, VolumeId: !Ref Data, Device: /dev/sdf}
+
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64}}"
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds: [!Ref Sg]
+      IamInstanceProfile: !Ref Profile
+      MetadataOptions: {HttpTokens: required}
+      BlockDeviceMappings:
+        - {DeviceName: /dev/xvda, Ebs: {VolumeSize: 12, VolumeType: gp3, Encrypted: true}}
+      Tags: [{Key: Name, Value: fde-agent}]
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            set -euxo pipefail
+            dnf install -y docker git
+            systemctl enable --now docker
+            mkdir -p /usr/local/lib/docker/cli-plugins
+            curl -sL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-aarch64 -o /usr/local/lib/docker/cli-plugins/docker-compose
+            chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+            # the data volume appears a moment after boot
+            for i in $(seq 1 60); do [ -e /dev/sdf ] || [ -e /dev/nvme1n1 ] && break; sleep 2; done
+            DEV=$(ls /dev/nvme1n1 /dev/sdf 2>/dev/null | head -1)
+            blkid "$DEV" || mkfs.xfs "$DEV"
+            mkdir -p /opt/fde/data
+            grep -q /opt/fde/data /etc/fstab || echo "$DEV /opt/fde/data xfs defaults,nofail 0 2" >> /etc/fstab
+            mount -a
+            git clone --depth 1 --branch ${RepoRef} ${RepoUrl} /opt/fde/repo || true
+            ln -sfn /opt/fde/repo/deploy /opt/fde/deploy
+            echo "${Ip}.sslip.io" > /opt/fde/site
+            echo "${Region}" > /opt/fde/region
+            # first deploy waits for the secrets and data files (see deploy/README.md)
+            cat > /etc/systemd/system/fde-first-deploy.service <<UNIT
+            [Unit]
+            Description=First FDE deploy
+            [Service]
+            Type=oneshot
+            Environment=AWS_REGION=${Region} SSM_PREFIX=${SsmPrefix}
+            ExecStart=/opt/fde/deploy/deploy.sh ${Image}
+            Restart=on-failure
+            RestartSec=30
+            UNIT
+            systemctl daemon-reload
+            systemctl start fde-first-deploy.service || true
+          - {Region: !Ref "AWS::Region"}
+
+Outputs:
+  Url:
+    Value: !Sub https://${Ip}.sslip.io
+  InstanceId:
+    Value: !Ref Server
+  PublicIp:
+    Value: !Ref Ip

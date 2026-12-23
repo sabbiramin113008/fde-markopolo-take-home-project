@@ -1,0 +1,32 @@
+# Runs on the server. IMAGE is set by deploy.sh. Secrets come from /opt/fde/.env (written by deploy.sh from SSM).
+services:
+  app:
+    image: ${IMAGE}
+    restart: unless-stopped
+    env_file: /opt/fde/.env
+    environment:
+      FDE_PAYMENTS_URL: http://payments:9000
+      FDE_POLICY_DIR: /policies
+    volumes:
+      - /opt/fde/data:/data          # SQLite lives here: it survives every deploy and rollback
+      - /opt/fde/data/policies:/policies:ro   # edited in place, re-read on change: no deploy for a policy change
+    depends_on: [payments]
+  payments:
+    # The client's mock provider, mounted as it was given to us. Not part of the image or the repo.
+    image: python:3.12-slim
+    restart: unless-stopped
+    working_dir: /mock
+    environment: {PORT: "9000"}
+    volumes: ["/opt/fde/data/mock_payments.py:/mock/mock_payments.py:ro"]
+    command: ["python", "mock_payments.py"]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: {SITE: "${SITE}"}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+volumes:
+  caddy_data:

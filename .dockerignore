@@ -1,0 +1,12 @@
+.git
+.venv
+build
+Docs
+shared-by-hr
+tests
+eval
+loadtest
+deploy
+**/__pycache__
+*.db*
+.env*
