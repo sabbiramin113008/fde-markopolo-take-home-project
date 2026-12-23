@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS events (
     seq          INTEGER NOT NULL,
     sent_at      TEXT NOT NULL,
     text         TEXT NOT NULL,
+    attachments  TEXT,
     payload_hash TEXT NOT NULL,
     status       TEXT NOT NULL,
     result_json  TEXT,
@@ -87,6 +88,9 @@ def validate(event: object) -> dict:
         raise InvalidEvent("text must be a string")
     if event["tenant"] not in TENANTS:
         raise InvalidEvent(f"unknown tenant: {event['tenant']!r}")
+    att = event.get("attachments")
+    if att is not None and not (isinstance(att, list) and len(att) <= 10):
+        raise InvalidEvent("attachments must be a list of at most 10 items")
     seq = event["seq"]
     if isinstance(seq, bool) or not isinstance(seq, int) or seq < 1:
         raise InvalidEvent("seq must be an integer >= 1")
@@ -95,6 +99,7 @@ def validate(event: object) -> dict:
 
 def payload_hash(event: dict) -> str:
     core = {k: event[k] for k in REQUIRED}
+    core["attachments"] = event.get("attachments") or []
     return hashlib.sha256(json.dumps(core, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -116,6 +121,8 @@ class EventPipeline:
         self._locks_guard = threading.Lock()
         with self._db() as c:
             c.executescript(SCHEMA)
+            if "attachments" not in [r["name"] for r in c.execute("PRAGMA table_info(events)")]:
+                c.execute("ALTER TABLE events ADD COLUMN attachments TEXT")      # databases made before attachments
         self.recover()
 
     # ── plumbing ──────────────────────────────────────────────────
@@ -188,10 +195,11 @@ class EventPipeline:
                     "note": f"seq {ev['seq']} was already handled for this conversation"}), now
             else:
                 status, result, done = PENDING, None, None
-            c.execute("INSERT INTO events (event_id,tenant,sender,seq,sent_at,text,payload_hash,status,"
-                      "result_json,received_at,done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            att = json.dumps(ev["attachments"]) if ev.get("attachments") else None
+            c.execute("INSERT INTO events (event_id,tenant,sender,seq,sent_at,text,attachments,payload_hash,status,"
+                      "result_json,received_at,done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                       (ev["event_id"], ev["tenant"], ev["from"], ev["seq"], ev["sent_at"], ev["text"],
-                       h, status, result, now, done))
+                       att, h, status, result, now, done))
             c.execute("COMMIT")
             return "new"
         except BaseException:
@@ -227,7 +235,8 @@ class EventPipeline:
                 return ran
             c.execute("UPDATE events SET status=? WHERE event_id=?", (PROCESSING, row["event_id"]))
             event = {"event_id": row["event_id"], "tenant": row["tenant"], "from": row["sender"],
-                     "seq": row["seq"], "sent_at": row["sent_at"], "text": row["text"], "late": late}
+                     "seq": row["seq"], "sent_at": row["sent_at"], "text": row["text"], "late": late,
+                     "attachments": json.loads(row["attachments"]) if row["attachments"] else []}
             try:
                 result, status = self.handler(event), DONE
             except Exception as e:  # noqa: BLE001  fail safe, never crash the pipeline

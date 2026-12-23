@@ -1,0 +1,16 @@
+{
+  "brand": "greenleaf",
+  "versions": [
+    {
+      "version": "2026-09-01",
+      "effective_from": "2026-09-01",
+      "rules": {
+        "food_returns": false,
+        "damaged_report_hours": 24,
+        "delivery_days": {"dhaka": "2-3", "outside_dhaka": "4-6"},
+        "cancel": {"payment": "COD", "allowed_statuses": ["placed", "packed", "shipped"]},
+        "address_change": null
+      }
+    }
+  ]
+}

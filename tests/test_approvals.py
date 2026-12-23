@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 import tempfile
 import threading
@@ -66,6 +67,22 @@ class Api(unittest.TestCase):
         self.c.__exit__(None, None, None)
         self.prov.stop()
         self.tmp.cleanup()
+
+    # ── cases and decisions ──
+    def test_cases_and_decisions_need_a_key_and_respect_brands(self):
+        for url in ("/cases", "/decisions/h1"):
+            self.assertEqual(self.c.get(url).status_code, 401)
+        ev = lambda i, t, text: {"event_id": i, "tenant": t, "from": "+8801711000003" if t == "bytekart" else "+8801711000001",
+                                 "seq": 1, "sent_at": "2026-12-21T10:00:00+06:00", "text": text}
+        self.c.post("/webhook", json=ev("h1", "bytekart", "I want to talk to a human"))
+        self.c.post("/webhook", json=ev("h2", "aurora", "I want to talk to a human"))
+        both = self.c.get("/cases", headers=H("rahim-secret-key-001")).json()["cases"]
+        only = self.c.get("/cases", headers=H("salma-secret-key-003")).json()["cases"]
+        self.assertEqual({x["tenant"] for x in both}, {"aurora", "bytekart"})
+        self.assertEqual({x["tenant"] for x in only}, {"bytekart"})
+        self.assertNotIn("1711000003", json.dumps(only))                      # phone masked
+        self.assertEqual(self.c.get("/decisions/h1", headers=H("salma-secret-key-003")).json()["outcome"], "human_requested")
+        self.assertEqual(self.c.get("/decisions/h2", headers=H("salma-secret-key-003")).status_code, 404)
 
     # ── access control ──
     def test_no_key_or_wrong_key_is_401_and_nothing_leaks(self):

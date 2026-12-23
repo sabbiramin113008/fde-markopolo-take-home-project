@@ -45,7 +45,7 @@ class AppTests(unittest.TestCase):
         a = self.client.post("/webhook", json=event("e01", 1))
         b = self.client.post("/webhook", json=event("e01", 1))
         self.assertEqual((a.status_code, b.status_code), (200, 200))
-        self.assertEqual(a.json()["matched_orders"], 1)
+        self.assertEqual(a.json()["decision"]["outcome"], "clarify")
         self.assertTrue(b.json()["duplicate"])
 
     def test_held_is_202_and_fetchable_after_release(self):
@@ -64,8 +64,9 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.client.get("/events/nope").status_code, 404)
 
     def test_other_brand_sees_no_orders_for_same_phone(self):
-        r = self.client.post("/webhook", json=event("g1", 1, tenant="greenleaf"))
-        self.assertEqual(r.json()["matched_orders"], 0)
+        r = self.client.post("/webhook", json=event("g1", 1, tenant="greenleaf", text="where is ORD-2001?"))
+        self.assertEqual(r.json()["decision"]["outcome"], "no_order")
+        self.assertNotIn("Jamdani", r.json()["reply"])
 
 
 if __name__ == "__main__":

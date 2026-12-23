@@ -1,0 +1,15 @@
+{
+  "brand": "bytekart",
+  "versions": [
+    {
+      "version": "2026-10-10",
+      "effective_from": "2026-10-10",
+      "rules": {
+        "cancel": {"allowed_statuses": ["placed", "packed"]},
+        "address_change": {"allowed_statuses": ["placed", "packed"]},
+        "warranty": {"state_duration": false},
+        "returns": {"days": 7, "sealed_box": true, "dead_on_arrival_exception": true}
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "brand": "aurora",
+  "versions": [
+    {
+      "version": "2026-03-01",
+      "effective_from": "2026-03-01",
+      "rules": {
+        "return_days": {"default": 7, "sale": null},
+        "sale_items": [],
+        "refund_timeline": "5-7 working days",
+        "damaged": {"evidence": "photo", "remedies": ["refund", "exchange"]},
+        "cancel": null,
+        "address_change": null
+      }
+    },
+    {
+      "version": "2026-11-15",
+      "effective_from": "2026-11-15",
+      "note": "Notice: returns within 3 days of delivery for sale items and 10 days for all others. Sarees are sale items during December.",
+      "rules": {
+        "return_days": {"default": 10, "sale": 3},
+        "sale_items": [{"match": "saree", "months": [12]}],
+        "refund_timeline": "5-7 working days",
+        "damaged": {"evidence": "photo", "remedies": ["refund", "exchange"]},
+        "cancel": null,
+        "address_change": null
+      }
+    }
+  ]
+}

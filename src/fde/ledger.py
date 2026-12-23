@@ -113,7 +113,8 @@ class RefundLedger:
 
     # ── 1. request ────────────────────────────────────────────────
     def request(self, order: Order, requester_phone: str, amount_bdt: int,
-                requested_by: str = "customer", policy_version: str | None = None) -> dict:
+                requested_by: str = "customer", policy_version: str | None = None,
+                require_approval: bool = False) -> dict:
         """Create a refund request. Returns the refund, `duplicate=True` if one is already live."""
         if isinstance(amount_bdt, bool) or not isinstance(amount_bdt, int) or amount_bdt <= 0:
             raise RefundRefused("amount_invalid", "amount must be a positive whole number of taka")
@@ -135,7 +136,7 @@ class RefundLedger:
                     c.execute("COMMIT")
                     return {**self._view(live), "duplicate": True,
                             "same_amount": live["amount_bdt"] == amount_bdt}
-                needs_human = amount_bdt > self.auto_limit
+                needs_human = amount_bdt > self.auto_limit or require_approval
                 state = AWAITING if needs_human else APPROVED
                 c.execute("INSERT INTO refunds (refund_id,tenant,order_id,customer_phone,amount_bdt,"
                           "idempotency_key,state,requested_by,approved_by,approved_at,policy_version,"
@@ -147,7 +148,8 @@ class RefundLedger:
                 self._audit(c, refund_id, requested_by, "requested", None, None,
                             {"amount_bdt": amount_bdt, "order_total": order.total_bdt})
                 self._audit(c, refund_id, "policy", "routed", None, state,
-                            {"rule": f"amount {'>' if needs_human else '<='} {self.auto_limit}"})
+                            {"rule": ("approval required by caller (unverified evidence)" if require_approval and amount_bdt <= self.auto_limit
+                                       else f"amount {'>' if needs_human else '<='} {self.auto_limit}")})
                 c.execute("COMMIT")
             except BaseException:
                 if c.in_transaction:

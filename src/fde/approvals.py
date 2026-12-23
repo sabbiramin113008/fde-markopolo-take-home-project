@@ -119,6 +119,25 @@ def build_router() -> APIRouter:
         rows = [x for x in request.app.state.ledger.pending_approvals() if x["tenant"] in who.brands]
         return {"approver": who.name, "pending": [_card(request, x) for x in rows]}
 
+    @r.get("/cases")
+    def cases(request: Request):
+        """Things the agent handed to a person. Same key and brand scoping as approvals."""
+        who = _approver(request)
+        rows = request.app.state.store.list_cases(sorted(who.brands))
+        for x in rows:
+            x["sender"] = mask_phone(x["sender"])
+        return {"approver": who.name, "cases": rows}
+
+    @r.get("/decisions/{event_id}")
+    def decision(event_id: str, request: Request):
+        """Audit view of one message: what was understood, decided, by whom, under which policy."""
+        who = _approver(request)
+        d = request.app.state.store.decision(event_id)
+        if d is None or d["tenant"] not in who.brands:
+            raise HTTPException(404, "unknown event")
+        d["sender"] = mask_phone(d["sender"])
+        return d
+
     @r.get("/approvals/{refund_id}")
     def detail(refund_id: str, request: Request):
         who = _approver(request)

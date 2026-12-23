@@ -18,7 +18,7 @@ Clean the order export and print the report:
 2. `fde.events`: durable event intake. Dedupe by event_id, per-customer ordering by seq,
    hold and release of early messages, crash recovery.
 3. `fde.app`: `POST /webhook`, `GET /events/{id}`, `GET /health`.
-4. `fde.handler`: placeholder. Replies with a stub and never changes anything.
+4. `fde.agent`: the decision engine. `fde.understand` reads a message into a fixed record (model first, rules as backup), code decides using `fde.policy` (versioned JSON in `policies/`, chosen by the message date) and `fde.state`, and `fde.replies` renders fixed templates in Bangla, English or Banglish. Every decision is stored with policy version, tokens, cost and who decided.
 5. `fde.ledger` and `fde.payments`: the refund ledger and the payment client. One live refund per
    order (database-enforced), human approval above BDT 2,000, a fixed idempotency key written before
    any provider call, timeouts treated as unknown and reconciled, crash recovery, full audit trail.
@@ -35,4 +35,6 @@ Clean the order export and print the report:
 | `FDE_DB` | SQLite file (default `build/fde.db`) |
 | `FDE_PAYMENTS_URL` | base URL of the payment provider. Refunds and the approver API are off without it |
 | `FDE_APPROVER_KEYS` | `name:key[:brand+brand],...` keys of at least 16 characters. Approver API is off without it |
+| `FDE_POLICY_DIR` | folder of brand policy JSON (default `policies/`). Edits are picked up without a restart |
+| `FDE_MODEL` | model for reading messages (default `claude-haiku-5-5`). Needs `ANTHROPIC_API_KEY`; without it the rules reader runs alone |
 | `FDE_WORKER` | `1` (default) runs the background refund sender |

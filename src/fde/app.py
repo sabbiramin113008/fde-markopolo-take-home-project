@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -17,20 +18,25 @@ from starlette.concurrency import run_in_threadpool
 from fde.approvals import build_router, parse_approver_keys
 from fde.cleaning import clean_orders
 from fde.events import EventConflict, EventPipeline, InvalidEvent
-from fde.handler import make_handler
+from fde.agent import SupportAgent
 from fde.ledger import RefundLedger
 from fde.payments import PaymentClient
+from fde.policy import PolicyStore
+from fde.state import Store
+from fde.understand import ModelReader, Reader
 
 log = logging.getLogger("fde")
 
 
 def create_app(db_path: str | None = None, orders_csv: str | None = None,
                hold_seconds: float | None = None, payments_url: str | None = None,
-               approver_keys: str | None = None, start_worker: bool | None = None) -> FastAPI:
+               approver_keys: str | None = None, start_worker: bool | None = None,
+               policy_dir: str | None = None, reader: Reader | None = None) -> FastAPI:
     db_path = db_path or os.environ.get("FDE_DB", "build/fde.db")
     orders_csv = orders_csv or os.environ["FDE_ORDERS_CSV"]
     payments_url = payments_url or os.environ.get("FDE_PAYMENTS_URL")
     keys = parse_approver_keys(approver_keys if approver_keys is not None else os.environ.get("FDE_APPROVER_KEYS"))
+    policy_dir = policy_dir or os.environ.get("FDE_POLICY_DIR") or str(Path(__file__).resolve().parents[2] / "policies")
     if start_worker is None:
         start_worker = os.environ.get("FDE_WORKER", "1") == "1"
     os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
@@ -39,11 +45,18 @@ def create_app(db_path: str | None = None, orders_csv: str | None = None,
     async def lifespan(app: FastAPI):
         orders = clean_orders(orders_csv)
         kw = {} if hold_seconds is None else {"hold_seconds": hold_seconds}
-        app.state.pipeline = EventPipeline(db_path, make_handler(orders), **kw)
+        ledger = RefundLedger(db_path, PaymentClient(payments_url)) if payments_url else None
+        store = Store(db_path)
+        # No API key means ModelReader has no client: the rules reader carries every message.
+        the_reader = reader or Reader(ModelReader(model=os.environ.get("FDE_MODEL", "claude-haiku-5-5")))
+        agent = SupportAgent(orders, store, PolicyStore(policy_dir), the_reader, ledger)
+        app.state.pipeline = EventPipeline(db_path, agent.handle, **kw)
+        app.state.agent = agent
+        app.state.store = store
         app.state.orders_loaded = len(orders.orders)
         app.state.orders = orders
         app.state.approver_keys = keys
-        app.state.ledger = RefundLedger(db_path, PaymentClient(payments_url)) if payments_url else None
+        app.state.ledger = ledger
         stop = threading.Event()
         worker = None
         if app.state.ledger is not None and start_worker:
