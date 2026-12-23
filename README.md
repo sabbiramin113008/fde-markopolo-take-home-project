@@ -19,3 +19,7 @@ Clean the order export and print the report:
    hold and release of early messages, crash recovery.
 3. `fde.app`: `POST /webhook`, `GET /events/{id}`, `GET /health`.
 4. `fde.handler`: placeholder. Replies with a stub and never changes anything.
+5. `fde.ledger` and `fde.payments`: the refund ledger and the payment client. One live refund per
+   order (database-enforced), human approval above BDT 2,000, a fixed idempotency key written before
+   any provider call, timeouts treated as unknown and reconciled, crash recovery, full audit trail.
+   Soak test against the client's mock: `FDE_MOCK_PAYMENTS=path/to/mock_payments.py` (skipped if absent).
