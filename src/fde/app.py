@@ -5,22 +5,34 @@ earlier message, 409 event_id reused with different content, 422 invalid event.
 """
 from __future__ import annotations
 
+import logging
 import os
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from fde.approvals import build_router, parse_approver_keys
 from fde.cleaning import clean_orders
 from fde.events import EventConflict, EventPipeline, InvalidEvent
 from fde.handler import make_handler
+from fde.ledger import RefundLedger
+from fde.payments import PaymentClient
+
+log = logging.getLogger("fde")
 
 
 def create_app(db_path: str | None = None, orders_csv: str | None = None,
-               hold_seconds: float | None = None) -> FastAPI:
+               hold_seconds: float | None = None, payments_url: str | None = None,
+               approver_keys: str | None = None, start_worker: bool | None = None) -> FastAPI:
     db_path = db_path or os.environ.get("FDE_DB", "build/fde.db")
     orders_csv = orders_csv or os.environ["FDE_ORDERS_CSV"]
+    payments_url = payments_url or os.environ.get("FDE_PAYMENTS_URL")
+    keys = parse_approver_keys(approver_keys if approver_keys is not None else os.environ.get("FDE_APPROVER_KEYS"))
+    if start_worker is None:
+        start_worker = os.environ.get("FDE_WORKER", "1") == "1"
     os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
 
     @asynccontextmanager
@@ -29,9 +41,28 @@ def create_app(db_path: str | None = None, orders_csv: str | None = None,
         kw = {} if hold_seconds is None else {"hold_seconds": hold_seconds}
         app.state.pipeline = EventPipeline(db_path, make_handler(orders), **kw)
         app.state.orders_loaded = len(orders.orders)
+        app.state.orders = orders
+        app.state.approver_keys = keys
+        app.state.ledger = RefundLedger(db_path, PaymentClient(payments_url)) if payments_url else None
+        stop = threading.Event()
+        worker = None
+        if app.state.ledger is not None and start_worker:
+            def loop():
+                while not stop.is_set():
+                    try:
+                        app.state.ledger.process_due()
+                    except Exception:  # noqa: BLE001  the worker must never die
+                        log.exception("refund worker error")
+                    stop.wait(1.0)
+            worker = threading.Thread(target=loop, name="refund-worker", daemon=True)
+            worker.start()
         yield
+        stop.set()
+        if worker:
+            worker.join(timeout=5)
 
     app = FastAPI(title="FDE support agent", lifespan=lifespan)
+    app.include_router(build_router())
 
     @app.get("/health")
     def health(request: Request):

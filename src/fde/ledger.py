@@ -290,8 +290,9 @@ class RefundLedger:
 
     @staticmethod
     def _view(row) -> dict:
-        keys = ("refund_id", "tenant", "order_id", "amount_bdt", "state", "requested_by", "approved_by",
-                "attempts", "provider_refund_id", "last_error", "policy_version", "idempotency_key")
+        keys = ("refund_id", "tenant", "order_id", "customer_phone", "amount_bdt", "state", "requested_by",
+                "approved_by", "attempts", "provider_refund_id", "last_error", "policy_version",
+                "idempotency_key", "created_at")
         return {k: row[k] for k in keys}
 
     def get(self, refund_id: str) -> dict | None:
