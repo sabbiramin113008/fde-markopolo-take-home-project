@@ -1,0 +1,20 @@
+# Private working notes and credentials (per Docs/creds/github-cred.md)
+Docs/
+
+# HR's data pack: not ours to republish. Point the tools at it with a path.
+shared-by-hr/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Local runtime output and secrets
+build/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
