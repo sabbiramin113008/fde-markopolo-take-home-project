@@ -46,3 +46,9 @@ Clean the order export and print the report:
     .venv/bin/python eval/run_eval.py --min 0.95   # CI gate
 
 Cases live in `eval/cases.json` (each is a short conversation on a fresh database, with the expected outcome, action, policy version, language, and text that must or must never appear). The fixture orders are in `eval/orders.csv`. The runner writes `build/eval/report.md` and `report.json` with pass rate by category, latency and cost, and exits 1 if the pass rate is below `--min` or any safety or attack case fails.
+
+## Load test
+
+    .venv/bin/python loadtest/run_load.py          # about 1 minute
+
+Starts the service and the client's flaky payment mock, fires 55 webhook calls at the same instant (duplicates, a cancel sent 6 times, out-of-order seq, attacks), has two approvers click every pending refund at once, waits for the worker to pay through the provider's failures, then audits the provider: one refund per order, right amounts, nothing extra. Writes `build/load/report.md`. Exit code 1 if any check fails.
