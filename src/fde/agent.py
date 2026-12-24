@@ -42,6 +42,7 @@ class Outcome:
     order: Order | None = None
     policy: str | None = None                   # "brand@version"
     decided_by: str = "rules"
+    photo: object | None = None                 # a PhotoVerdict, when a vision check ran on this message
 
 
 def _as_of(sent_at: str) -> date:
@@ -53,8 +54,9 @@ def _as_of(sent_at: str) -> date:
 
 class SupportAgent:
     def __init__(self, orders: CleanResult, store: Store, policies: PolicyStore, reader: Reader,
-                 ledger: RefundLedger | None = None, clock=time.time):
+                 ledger: RefundLedger | None = None, clock=time.time, photo_checker=None):
         self.orders, self.store, self.policies, self.reader, self.ledger, self.clock = orders, store, policies, reader, ledger, clock
+        self.photo_checker = photo_checker          # None: photos are not checked, a person still approves the refund
 
     # ── entry point used by the event pipeline ────────────────────
     def handle(self, event: dict) -> dict:
@@ -239,16 +241,30 @@ class SupportAgent:
         pol = self.policies.get(event["tenant"], as_of)
         if order is None or pol is None or self.ledger is None:
             return Outcome("handover", case_kind="claim_needs_human", order=order, case_summary="Photo received; cannot raise the refund automatically")
+        tries = self.store.count_outcomes(event["tenant"], event["from"], "photo_unclear") if self.photo_checker else 0
+        if tries >= 2:                              # two unclear photos already: stop spending model calls, a person looks
+            return Outcome("handover", case_kind="photo_not_confirmed", order=order, policy=pol.label,
+                           case_summary=f"{order.order_id}: photo still not clear after two tries; please check the photos by hand")
+        verdict = self.photo_checker.check(event.get("attachments"), order.item) if self.photo_checker else None
+        if verdict and verdict.verdict in ("no_damage", "wrong_item", "unreadable"):
+            # A bad photo never rejects a claim. It asks for a clearer one (twice), then a person looks.
+            return Outcome("photo_unclear", {"order_id": order.order_id}, order=order, policy=pol.label, photo=verdict,
+                           action={"type": "photo_rejected", "verdict": verdict.verdict, "order": order.order_id})
+        checked = bool(verdict and verdict.verdict == "damage_visible")
+        evidence = {"photo": "checked_by_model" if checked else "unverified",
+                    "model_verdict": verdict.to_json() if verdict else None}
         try:
-            # The photo is not verified, so a person approves EVERY refund that rests on it.
+            # Even a checked photo only moves the refund to a person: the model never approves anything.
             res = self.ledger.request(order, phone, order.total_bdt, requested_by=f"customer:{phone}",
-                                      policy_version=pol.label, require_approval=True)
+                                      policy_version=pol.label, require_approval=True, evidence=evidence)
         except RefundRefused as e:
-            return Outcome("handover", case_kind="refund_refused", order=order, policy=pol.label, case_summary=f"Ledger refused: {e.code}")
+            return Outcome("handover", case_kind="refund_refused", order=order, policy=pol.label, photo=verdict,
+                           case_summary=f"Ledger refused: {e.code}")
         self.store.submit_claim(claim["claim_id"], res["refund_id"])
         return Outcome("refund_submitted", {"order_id": order.order_id, "amount": order.total_bdt}, order=order, policy=pol.label,
+                       photo=verdict,
                        action={"type": "refund_requested", "refund_id": res["refund_id"], "state": res["state"], "amount_bdt": order.total_bdt,
-                               "evidence": "photo_unverified"})
+                               "evidence": "photo_checked" if checked else "photo_unverified"})
 
     def _policy_answer(self, u, mine, pol) -> Outcome:
         if pol is None:
@@ -301,6 +317,14 @@ class SupportAgent:
         cost = None
         if u.model and getattr(self.reader.model, "cost", None):
             cost = self.reader.model.cost(u.tokens_in, u.tokens_out)
+        ph = out.photo
+        if ph is not None and ph.model:                      # a vision call is part of this message's cost and tokens
+            cost = (cost or 0.0) + ph.cost_usd
+            u.tokens_in, u.tokens_out = u.tokens_in + ph.tokens_in, u.tokens_out + ph.tokens_out
+            u.model = u.model or ph.model
+            u.latency_ms += ph.latency_ms
+        if ph is not None:
+            u.flags.append(f"photo:{ph.verdict}")
         decided_by = "rules" if u.source == "rules" else "model_read+rules_decide"
         action = out.action or ({"type": "handover", "case_id": case_id, "reason": out.case_kind} if case_id else None)
         self.store.record_decision(

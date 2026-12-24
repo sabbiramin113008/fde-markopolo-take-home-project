@@ -19,6 +19,8 @@ jobs:
         run: python -W ignore -m unittest discover -s tests -t .
       - name: Evaluation gate (blocks the release below 95%, or on any safety or attack failure)
         run: python eval/run_eval.py --min 0.95
+      - name: Red-team run (300 generated attacks, blocks the release if any gets through)
+        run: python eval/redteam.py --n 300
       - uses: actions/upload-artifact@v4
         if: always() && matrix.python == '3.12'
-        with: {name: eval-report, path: build/eval/}
+        with: {name: eval-report, path: "build/eval/\nbuild/redteam/"}

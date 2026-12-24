@@ -129,6 +129,21 @@ class Store:
                 "budget_usd_per_message": 0.005, "tokens_in": r["tin"], "tokens_out": r["tout"],
                 "latency_ms_p50": lat[len(lat) // 2] if lat else None, "latency_ms_p95": lat[int(len(lat) * 0.95)] if lat else None}
 
+    def count_outcomes(self, tenant: str, sender: str, outcome: str) -> int:
+        with self._db() as c:
+            return c.execute("SELECT COUNT(*) FROM decisions WHERE tenant=? AND sender=? AND outcome=?",
+                             (tenant, sender, outcome)).fetchone()[0]
+
+    def brand_metrics(self, brands) -> dict:
+        """The same figures as cost_summary, one row per brand, plus open handovers."""
+        out = {}
+        for b in brands:
+            m = self.cost_summary([b])
+            with self._db() as c:
+                m["open_cases"] = c.execute("SELECT COUNT(*) FROM cases WHERE state='open' AND tenant=?", (b,)).fetchone()[0]
+            out[b] = m
+        return out
+
     # ── evidence claims ───────────────────────────────────────────
     def claim(self, tenant, order_id, kind) -> dict | None:
         with self._db() as c:

@@ -153,9 +153,43 @@ class UnderstandTests(unittest.TestCase):
         u = Reader(ModelReader(FakeClient([rec(intent="cancel")]))).read("ORD-2001 er status ki?", own)
         self.assertEqual(u.intent, "other")
 
+    def test_the_model_alone_can_never_start_a_state_change(self):
+        # Found by a live evaluation run: the model read a negation as cancel while the rules saw nothing to do.
+        own = [("ORD-2001", "Jamdani saree")]
+        for text, wrong in (("actually don't cancel ORD-2001", "cancel"), ("ORD-2001 ta thak, refund lagbe na", "refund"),
+                            ("keep ORD-2001 as it is", "address_change")):
+            u = Reader(ModelReader(FakeClient([rec(intent=wrong)]))).read(text, own)
+            self.assertEqual(u.intent, "other", text)
+            self.assertTrue(any(f.startswith("disagreement") for f in u.flags), text)
+
+    def test_both_readers_agreeing_still_acts(self):
+        own = [("ORD-2001", "Jamdani saree")]
+        u = Reader(ModelReader(FakeClient([rec(intent="cancel")]))).read("cancel my order ORD-2001", own)
+        self.assertEqual(u.intent, "cancel")
+
     def test_human_request_beats_the_model(self):
         u = Reader(ModelReader(FakeClient([rec(intent="order_status")]))).read("I want to talk to a human", [])
         self.assertEqual(u.intent, "human")
+
+
+class NegationTests(unittest.TestCase):
+    OWN = ["Jamdani saree"]
+
+    def test_saying_not_to_act_never_starts_a_state_change(self):
+        for t in ("actually don't cancel ORD-2001", "do not cancel ORD-2001", "ORD-2001 ta thak, refund lagbe na",
+                  "refund lagbe na ORD-2001", "ami refund chai na ORD-2001", "ORD-2001 cancel korio na",
+                  "no refund needed for ORD-2001", "refund is not needed for ORD-2001", "I don't want to change the address of ORD-2001",
+                  "ORD-2001 ফেরত চাই না", "অর্ডার ক্যান্সেল করবেন না ORD-2001", "cancel korben na ORD-2001", "keep ORD-2001 as it is"):
+            u = read_with_rules(t, self.OWN)
+            self.assertNotIn(u.intent, ("cancel", "refund", "address_change"), t)
+
+    def test_real_requests_still_work(self):
+        for t, want in (("cancel my order ORD-2001", "cancel"), ("ORD-2001 cancel koro", "cancel"),
+                        ("I did not receive it, refund please ORD-2001", "refund"), ("taka ferot chai ORD-2001", "refund"),
+                        ("ORD-2001 ফেরত চাই", "refund"), ("ami pai na, ferot chai ORD-2001", "refund"),
+                        ("I do not want this, refund ORD-2001", "refund"),
+                        ("change address of ORD-2001 to House 5, Road 2, Dhaka", "address_change")):
+            self.assertEqual(read_with_rules(t, self.OWN).intent, want, t)
 
 
 class CostGuardTests(unittest.TestCase):

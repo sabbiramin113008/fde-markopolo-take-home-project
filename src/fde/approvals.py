@@ -107,6 +107,7 @@ def _card(request: Request, row: dict) -> dict:
             "item": o.item, "qty": o.qty, "total_bdt": o.total_bdt, "status": o.status,
             "order_date": o.order_date.isoformat() if o.order_date else None},
         "policy_version": row["policy_version"],
+        "evidence": request.app.state.ledger.evidence(row["refund_id"]),
     }
 
 
@@ -228,6 +229,8 @@ async function load() {
     cell(tr, p.order ? p.order.item + " x" + p.order.qty + " (" + p.order.status + ")" : "unknown order");
     cell(tr, "BDT " + p.amount_bdt + (p.order ? " of " + p.order.total_bdt : ""));
     cell(tr, p.customer); cell(tr, fmtAge(p.age_seconds));
+    const ev = p.evidence, mv = ev && ev.model_verdict;
+    cell(tr, !ev ? "none" : mv ? "Photo: model says " + mv.verdict.replace("_", " ") + (mv.note ? ". " + mv.note : "") : "Photo, not checked");
     const act = document.createElement("td");
     for (const kind of ["approve", "reject"]) {
       const b = document.createElement("button"); b.textContent = kind; b.className = kind;
@@ -256,7 +259,7 @@ input{{padding:.4rem;width:20rem}} #msg,#who{{margin-top:.8rem;color:#444}}
 <input id="key" type="password" placeholder="Your approver key" autocomplete="off">
 <button id="load">Load</button>
 <div id="who"></div>
-<table><thead><tr><th>Brand</th><th>Order</th><th>Item</th><th>Refund</th><th>Customer</th><th>Waiting</th><th></th></tr></thead>
+<table><thead><tr><th>Brand</th><th>Order</th><th>Item</th><th>Refund</th><th>Customer</th><th>Waiting</th><th>Evidence</th><th></th></tr></thead>
 <tbody id="rows"></tbody></table>
 <div id="msg"></div>
 <script>{SCRIPT}</script>

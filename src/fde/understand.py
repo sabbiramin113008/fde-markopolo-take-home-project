@@ -103,6 +103,28 @@ HUMAN = _rx(r"\b(human|real\s+person|live\s+agent|customer\s+care|representative
             r"|manush|manusher\s+sathe)\b|মানুষ|এজেন্ট|কাস্টমার\s*কেয়ার|কারো\s*সাথে\s*কথা|কথা\s*বলতে\s*চাই|kotha\s+bolte\s+chai")
 NEG_CANCEL = _rx(r"(don'?t|do\s+not|dont|never|no\s+need\s+to)\s+cancel|cancel\s+(korben|korbo|koro|korte\s+hobe)\s*na|cancel\s+na|বাতিল\s*(করবেন|করো|করতে\s*হবে)\s*না")
 CANCEL = _rx(r"\bcancel|batil|বাতিল|ক্যান্সেল")
+# A message that says NOT to act must never start a state change: "don't cancel", "refund lagbe na", "ফেরত চাই না".
+# Found by a live evaluation run and by the checks that followed it. Worst case it asks a clarifying question.
+_VERB_INTENT = {"cancel": "cancel", "refund": "refund", "return": "refund", "change": "address_change"}
+NEG_EN_VERB = _rx(r"(?:don'?t|do\s+not|dont|never|no\s+need\s+to|no\s+longer\s+want\s+to|not\s+going\s+to)\s+(?:\w+\s+){0,2}(cancel|refund|return|change)")
+NEG_EN_NOUN = _rx(r"no\s+(refund|cancel\w*|return)\s+(?:is\s+)?(?:needed|required|necessary|wanted)"
+                  r"|(cancel\w*|refund|return|change)\s+(?:is\s+)?not\s+(?:needed|required|necessary|wanted)")
+NEG_BN = _rx(r"\b(lagbe|lagena|chai|chaichi|korben|korio|korbo|koro|korte|dite|diben|hobe)\s+na\b|\bchaina\b|\blagbena\b|\bthak(uk)?\b"
+             r"|(চাই|লাগবে|করবেন|করো|করবো|করতে|দিতে|দেবেন|হবে)\s*না(?![\u0980-\u09FF])|থাক(?![\u0980-\u09FF])|থাকুক")
+
+
+def negated(text: str, intent: str) -> bool:
+    """True if the message says NOT to do this intent: "don't cancel", "refund lagbe na", "ফেরত চাই না".
+    Found by a live evaluation run. An English negation only vetoes the verb it is attached to, so
+    "don't cancel, change the address" is still an address change. Worst case this asks a clarifying question."""
+    for rx in (NEG_EN_VERB, NEG_EN_NOUN):
+        for m in rx.finditer(text):
+            verb = next(g for g in m.groups() if g).lower()
+            if _VERB_INTENT.get("cancel" if verb.startswith("cancel") else verb) == intent:
+                return True
+    return bool(NEG_BN.search(text))
+
+
 ADDRESS = _rx(r"address|thikana|ঠিকানা")
 REFUND = _rx(r"refund|money\s+back|taka\s+ferot|ferot|টাকা\s*ফেরত|ফেরত|reimburse")
 RETURN = _rx(r"\breturn|ferot\s+dibo|ফেরত\s*দ")
@@ -165,6 +187,8 @@ def read_with_rules(text: str, own_items: list[str]) -> Understanding:
         u.intent = "refund"
     elif DELIVERY.search(text) or STATUS.search(text):
         u.intent = "order_status"
+    if u.intent in STATE_CHANGING and negated(text, u.intent):
+        u.intent, u.flags = "other", u.flags + ["negated"]
     if u.intent == "policy_question" and not u.topic:
         u.topic = "address" if ADDRESS.search(text) else "other"
     return u
@@ -366,7 +390,9 @@ class Reader:
         m.source = "model+rules"
         if rules.intent == "human":
             m.intent = "human"                      # asking for a person always wins
-        elif rules.intent != "other" and rules.intent != m.intent and (rules.intent in STATE_CHANGING or m.intent in STATE_CHANGING):
+        elif rules.intent != m.intent and (rules.intent in STATE_CHANGING or m.intent in STATE_CHANGING):
+            # Both readers must agree before anything changes state. A live run showed the model reading
+            # "actually don't cancel ORD-2005" as cancel while the rules said "other": the model alone must not cancel.
             m.flags.append(f"disagreement:model={m.intent},rules={rules.intent}")
             m.intent = "other"
         return m

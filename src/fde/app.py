@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from fde.approvals import build_router, parse_approver_keys
 from fde.cleaning import clean_orders
+from fde.dashboard import build_dashboard_router
 from fde.demo import Demo, build_router as build_demo_router
 from fde.events import EventConflict, EventPipeline, InvalidEvent
 from fde.agent import SupportAgent
@@ -25,6 +26,7 @@ from fde.payments import PaymentClient
 from fde.policy import PolicyStore
 from fde.state import Store
 from fde.understand import CostGuard, ModelReader, Reader
+from fde.vision import PhotoChecker
 
 log = logging.getLogger("fde")
 
@@ -53,7 +55,11 @@ def create_app(db_path: str | None = None, orders_csv: str | None = None,
             model=os.environ.get("FDE_MODEL", "claude-haiku-5-5"),
             guard=CostGuard(max_avg=float(os.environ.get("FDE_MAX_AVG_COST_USD", "0.005")),
                             daily_usd=float(os.environ.get("FDE_DAILY_BUDGET_USD", "10")))))
-        agent = SupportAgent(orders, store, PolicyStore(policy_dir), the_reader, ledger)
+        # Photo check for damaged-item claims: advisory only, shares the model cost guard, off with FDE_VISION=0.
+        mr = the_reader.model
+        photo = (PhotoChecker(model=os.environ.get("FDE_VISION_MODEL", "claude-haiku-5-5"), guard=mr.guard)
+                 if mr is not None and os.environ.get("FDE_VISION", "1") == "1" else None)
+        agent = SupportAgent(orders, store, PolicyStore(policy_dir), the_reader, ledger, photo_checker=photo)
         app.state.pipeline = EventPipeline(db_path, agent.handle, **kw)
         if os.environ.get("FDE_DEMO", "1") == "1":
             # The demo has its own database and no ledger: it can never move money or touch real state.
@@ -87,6 +93,7 @@ def create_app(db_path: str | None = None, orders_csv: str | None = None,
     app = FastAPI(title="FDE support agent", lifespan=lifespan)
     app.include_router(build_router())
     app.include_router(build_demo_router())
+    app.include_router(build_dashboard_router())
 
     @app.get("/health")
     def health(request: Request):

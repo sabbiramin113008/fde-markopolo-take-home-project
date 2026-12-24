@@ -188,6 +188,10 @@ T = {
         "en": "I don't have that in our written policy, so I won't guess. I have asked a teammate to answer you here.",
         "bn": "এটি আমাদের লিখিত নিয়মে নেই, তাই অনুমান করে বলব না। একজন টিম সদস্যকে এখানে উত্তর দিতে বলেছি।",
         "banglish": "Eta amader likhito niyome nei, tai onuman kore bolbo na. Ekjon teammate ke ekhane uttor dite bolechi."},
+    "photo_unclear": {
+        "en": "Thank you. I could not see the damage on order {order_id} clearly in that photo. Please send a clear, well-lit photo that shows the damaged part of the item.",
+        "bn": "ধন্যবাদ। ওই ছবিতে অর্ডার {order_id}-এর ক্ষতি পরিষ্কার দেখতে পাইনি। ক্ষতিগ্রস্ত অংশ দেখা যায় এমন একটি পরিষ্কার, ভালো আলোর ছবি পাঠান।",
+        "banglish": "Dhonnobad. Oi chobite order {order_id} er khoti poriskar dekhte pai ni. Khotigrosto ongsho dekha jay emon ekta poriskar, bhalo alor chobi pathan."},
     "photo_unmatched": {
         "en": "Thank you for the photo. I couldn't tell which order it is for, so I have passed it to a teammate, who will reply here.",
         "bn": "ছবির জন্য ধন্যবাদ। কোন অর্ডারের জন্য তা বুঝতে পারিনি, তাই একজন টিম সদস্যকে দিয়েছি, তিনি এখানে জানাবেন।",

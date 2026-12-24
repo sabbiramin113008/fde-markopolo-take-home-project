@@ -15,7 +15,7 @@ STYLE = """
   --shadow:0 1px 2px rgba(40,38,36,.05),0 4px 8px rgba(40,38,36,.04),0 12px 24px rgba(40,38,36,.05);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 img,svg{max-width:100%}
 body{margin:0;background:var(--surface);color:var(--ink);font:400 16px/1.6 var(--font);-webkit-font-smoothing:antialiased}
 a{color:inherit}
@@ -49,7 +49,7 @@ h2{font-weight:500;font-size:28px;line-height:1.15;letter-spacing:-.02em;color:v
 .who{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--ink-muted)}
 .who label{display:flex;align-items:center;gap:8px}
 select{font:400 16px var(--font);color:var(--ink-strong);border:1px solid var(--line-strong);border-radius:10px;min-height:44px;padding:0 12px;background:#fff}
-.log{height:340px;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
+.log{height:340px;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
 .empty{margin:auto;max-width:36ch;color:var(--ink-muted);font-size:15px}
 .empty b{display:block;color:var(--ink-strong);font-weight:500;margin-bottom:4px}
 .msg{max-width:82%;padding:10px 14px;border-radius:14px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -187,7 +187,7 @@ async function send(){
     if(!r.ok){wait.textContent=r.status===429?"Too many messages. Please wait a minute and try again.":(j.error||"Something went wrong.");}
     else{wait.textContent=j.reply;setDecision({...j.decision,action:j.action,decided_by:j.decided_by})}
   }catch(e){wait.textContent="Could not reach the service."}
-  $("send").disabled=false;$("log").scrollTop=1e6;input.focus();
+  $("send").disabled=false;$("log").scrollTop=1e6;input.focus({preventScroll:true});
 }
 $("form").onsubmit=e=>{e.preventDefault();send()};
 $("persona").onchange=()=>{clearLog()};

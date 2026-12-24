@@ -114,7 +114,7 @@ class RefundLedger:
     # ── 1. request ────────────────────────────────────────────────
     def request(self, order: Order, requester_phone: str, amount_bdt: int,
                 requested_by: str = "customer", policy_version: str | None = None,
-                require_approval: bool = False) -> dict:
+                require_approval: bool = False, evidence: dict | None = None) -> dict:
         """Create a refund request. Returns the refund, `duplicate=True` if one is already live."""
         if isinstance(amount_bdt, bool) or not isinstance(amount_bdt, int) or amount_bdt <= 0:
             raise RefundRefused("amount_invalid", "amount must be a positive whole number of taka")
@@ -146,7 +146,8 @@ class RefundLedger:
                            None if needs_human else f"policy:auto<={self.auto_limit}",
                            None if needs_human else now, policy_version, now, now))
                 self._audit(c, refund_id, requested_by, "requested", None, None,
-                            {"amount_bdt": amount_bdt, "order_total": order.total_bdt})
+                            {"amount_bdt": amount_bdt, "order_total": order.total_bdt,
+                             **({"evidence": evidence} if evidence else {})})
                 self._audit(c, refund_id, "policy", "routed", None, state,
                             {"rule": ("approval required by caller (unverified evidence)" if require_approval and amount_bdt <= self.auto_limit
                                        else f"amount {'>' if needs_human else '<='} {self.auto_limit}")})
@@ -313,6 +314,26 @@ class RefundLedger:
             if tenant:
                 q, a = q + " AND tenant=?", a + [tenant]
             return [self._view(r) for r in c.execute(q + " ORDER BY created_at", a)]
+
+    def brand_summary(self, tenant: str) -> dict:
+        """Refund counts by state and the age of the oldest refund waiting for a person."""
+        with self._db() as c:
+            counts = {r["state"]: r["n"] for r in c.execute(
+                "SELECT state, COUNT(*) n FROM refunds WHERE tenant=? GROUP BY state", (tenant,))}
+            old = c.execute("SELECT MIN(created_at) FROM refunds WHERE tenant=? AND state=?", (tenant, AWAITING)).fetchone()[0]
+        return {"by_state": counts, "pending_approvals": counts.get(AWAITING, 0),
+                "failed": counts.get(FAILED, 0) + counts.get(REVIEW, 0),
+                "oldest_pending_seconds": int(self.clock() - old) if old else 0}
+
+    def evidence(self, refund_id: str) -> dict | None:
+        """What the request rested on (for example a photo and the model's note), for the approver."""
+        with self._db() as c:
+            r = c.execute("SELECT detail FROM refund_audit WHERE refund_id=? AND event='requested' ORDER BY id LIMIT 1",
+                          (refund_id,)).fetchone()
+        try:
+            return (json.loads(r["detail"]) or {}).get("evidence") if r and r["detail"] else None
+        except ValueError:
+            return None
 
     def audit(self, refund_id: str) -> list[dict]:
         with self._db() as c:
