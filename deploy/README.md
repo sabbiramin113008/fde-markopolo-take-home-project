@@ -1,5 +1,7 @@
 # Deploying
 
+The live demo uses Lightsail: see `deploy/lightsail.sh` and the main README. The rest of this page describes the EC2 CloudFormation alternative, which has not been run end to end.
+
 One small AWS instance (t4g.small), one encrypted data volume for SQLite, a fixed IP, HTTPS from Caddy at `https://<ip>.sslip.io`. The template is `cloudformation.yaml`. The service is one process on one SQLite file by design (see the main README, limits), so this is one box, not a cluster.
 
 ## First time

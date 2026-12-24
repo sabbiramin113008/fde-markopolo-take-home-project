@@ -114,6 +114,21 @@ class Store:
             q = "SELECT * FROM cases WHERE state=? AND tenant IN (%s) ORDER BY created_at" % ",".join("?" * len(brands))
             return [dict(r) for r in c.execute(q, [state, *brands])]
 
+    def cost_summary(self, brands) -> dict:
+        """Messages, model share, average cost and latency from the stored decisions (what the brief asks to report)."""
+        with self._db() as c:
+            q = ("SELECT COUNT(*) n, SUM(model IS NOT NULL) model_n, SUM(degraded) degraded, "
+                 "COALESCE(SUM(cost_usd),0) cost, COALESCE(SUM(tokens_in),0) tin, COALESCE(SUM(tokens_out),0) tout "
+                 "FROM decisions WHERE tenant IN (%s)" % ",".join("?" * len(brands)))
+            r = dict(c.execute(q, list(brands)).fetchone())
+            lat = sorted(x[0] for x in c.execute("SELECT latency_ms FROM decisions WHERE tenant IN (%s) AND latency_ms IS NOT NULL"
+                                                  % ",".join("?" * len(brands)), list(brands)))
+        n = r["n"] or 0
+        return {"messages": n, "model_read": r["model_n"] or 0, "degraded": r["degraded"] or 0,
+                "cost_usd_total": round(r["cost"], 6), "cost_usd_per_message": round(r["cost"] / n, 6) if n else 0.0,
+                "budget_usd_per_message": 0.005, "tokens_in": r["tin"], "tokens_out": r["tout"],
+                "latency_ms_p50": lat[len(lat) // 2] if lat else None, "latency_ms_p95": lat[int(len(lat) * 0.95)] if lat else None}
+
     # ── evidence claims ───────────────────────────────────────────
     def claim(self, tenant, order_id, kind) -> dict | None:
         with self._db() as c:

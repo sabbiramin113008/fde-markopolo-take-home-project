@@ -1,6 +1,14 @@
 # FDE support agent (take-home)
 
-First safe version of a multi-brand support agent. Work in progress.
+A support agent for three brands (Aurora, ByteKart, GreenLeaf) that answers customers in Bangla, English or Banglish, cancels and changes addresses within each brand's written policy, and routes refunds through an idempotent ledger with human approval above BDT 2,000. The model only reads the message into a fixed record. Code makes every decision and every reply is a fixed template. The live demo has a chat box on its home page.
+
+**Live demo:** https://agent-polo.sabbiramin.dev (`GET /health`, `POST /webhook`). Approver endpoints need a key.
+
+Try it:
+
+    curl -s -X POST https://agent-polo.sabbiramin.dev/webhook -H 'content-type: application/json' \
+      -d '{"event_id":"try-1","tenant":"greenleaf","from":"+8801711000001","seq":1,"sent_at":"2026-12-23T10:00:00+06:00","text":"Where is my honey order?"}'
+
 
 ## Run
 
@@ -37,6 +45,9 @@ Clean the order export and print the report:
 | `FDE_APPROVER_KEYS` | `name:key[:brand+brand],...` keys of at least 16 characters. Approver API is off without it |
 | `FDE_POLICY_DIR` | folder of brand policy JSON (default `policies/`). Edits are picked up without a restart |
 | `FDE_MODEL` | model for reading messages (default `claude-haiku-5-5`). Needs `ANTHROPIC_API_KEY`; without it the rules reader runs alone |
+| `FDE_MAX_AVG_COST_USD` | rolling average cost limit per model-read message (default `0.005`, the brief's limit). Above it the model is skipped and rules answer |
+| `FDE_DAILY_BUDGET_USD` | daily model spend cap (default `10`). The live demo uses `5` |
+| `FDE_DEMO` | `1` (default) serves the landing page and `/demo/chat` on a separate database |
 | `FDE_WORKER` | `1` (default) runs the background refund sender |
 
 ## Evaluation
@@ -55,7 +66,27 @@ Starts the service and the client's flaky payment mock, fires 55 webhook calls a
 
 ## Deploy and release
 
-`Dockerfile` builds the service. `deploy/` holds the AWS stack (`cloudformation.yaml`), the server-side `deploy.sh` (health check, automatic rollback) and the steps in `deploy/README.md`. CI (`.github/workflows/ci.yml`) runs the tests and the evaluation gate. `release.yml` ships from `main` only if the gate passes. `rollback.yml` restores the previous image.
+The live demo runs on one AWS Lightsail instance (Ubuntu 24.04, 1 GB, about USD 7 a month, region `ap-south-1`) with a static IP. Three containers run under Docker Compose: the agent, the client's mock payment provider, and Caddy, which gets the HTTPS certificate. The SQLite file and the policy files live on the server's disk and survive restarts and releases.
+
+    AWS_PROFILE=<profile> deploy/lightsail.sh up orders.csv mock_payments.py agent-polo.sabbiramin.dev   # once
+    AWS_PROFILE=<profile> deploy/lightsail.sh ship        # build the current checkout on the server and deploy it
+    AWS_PROFILE=<profile> deploy/lightsail.sh rollback    # put the previous image back
+
+Create the DNS record (type A, DNS only) for your domain before `up`, or HTTPS works only on the `<ip>.sslip.io` name. The orders file and mock provider come from the client and are not in this repository. `deploy.sh` waits for `/health` after a release and restores the previous image if the new one is not healthy.
+
+Policies are files on the server at `/opt/fde/data/policies/*.json`. Add a version with an `effective_from` date and the service picks it up with no restart, and records the policy version on every decision.
+
+Also in the repository, not used for the live demo: a CloudFormation stack for EC2 (`deploy/cloudformation.yaml`) and GitHub Actions workflows. `ci.yml` runs the tests and the evaluation gate. `release.yml` builds an image and deploys only if the gate passes. `rollback.yml` restores the previous image. The EC2 stack and the workflows have never been run end to end. See `deploy/README.md`.
+
+## What is verified, and what is not
+
+Verified: unit and integration tests (about 118), the 57 case evaluation with the rules reader and with the live model (`claude-haiku-5-5`: 57/57, about USD 0.00013 per message, median 1 s), the load test against the client's flaky mock (55 concurrent calls, duplicates, two approvers at once, no double payment), and the live deployment, which reads messages with the model.
+
+Cost limit: the brief asks for an average under USD 0.005 a message. Measured cost is about 37 times under that. The code also enforces it: output is capped, a rolling average check and a daily spend cap switch the model off, and `GET /metrics` (approver key) reports cost and latency per message from the stored decisions.
+
+Not verified: the EC2 stack and the GitHub release workflows. The load test ran on the rules reader, so model latency under 50 concurrent messages is not measured.
+
+Known limits: one process on one SQLite file (no horizontal scaling), held out-of-order messages are only released when a later message arrives, no approver key rotation or rate limiting, no vision or voice handling, and the evaluation cases were written by the same author as the code.
 
 ## Submission documents
 

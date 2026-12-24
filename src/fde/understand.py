@@ -21,6 +21,7 @@ Layers:
 from __future__ import annotations
 
 import json
+import threading
 import re
 import time
 from dataclasses import dataclass, field, asdict
@@ -170,6 +171,49 @@ def read_with_rules(text: str, own_items: list[str]) -> Understanding:
 
 
 # ── model reader ──────────────────────────────────────────────────
+class CostGuard:
+    """Keeps the model inside the project's cost limit (average under USD 0.005 per message).
+
+    1. Every call has a hard worst-case price: the prompt is fixed and output is capped at MAX_OUT tokens,
+       so no single call can cost more than a small fraction of the limit.
+    2. The rolling average cost of model-read messages must stay under `max_avg` (a stricter test than the average over all messages). Once it would
+       not, the model is skipped and the rules reader answers.
+    3. A daily spend cap stops a flood (or an attack on the public demo) from running up a bill.
+    Over any limit the service keeps working in rules mode and records `degraded` on every decision.
+    """
+
+    def __init__(self, max_avg: float = 0.005, daily_usd: float = 10.0, window: int = 500, clock=time.time):
+        self.max_avg, self.daily_usd, self.window, self.clock = max_avg, daily_usd, window, clock
+        self.costs: list[float] = []              # cost of each recent model call
+        self.day, self.spent = self._today(), 0.0
+        self.lock = threading.Lock()
+
+    def _today(self) -> int:
+        return int(self.clock() // 86400)
+
+    def allow(self, worst_case: float) -> bool:
+        with self.lock:
+            if self._today() != self.day:
+                self.day, self.spent = self._today(), 0.0
+            if self.spent + worst_case > self.daily_usd:
+                return False
+            recent = self.costs[-self.window:]
+            projected = (sum(recent) + worst_case) / (len(recent) + 1)
+            return projected <= self.max_avg
+
+    def record(self, cost: float) -> None:
+        with self.lock:
+            self.costs.append(cost)
+            del self.costs[:-self.window]
+            self.spent += cost
+
+    @property
+    def average(self) -> float:
+        with self.lock:
+            r = self.costs[-self.window:]
+            return sum(r) / len(r) if r else 0.0
+
+
 class ModelUnavailable(Exception):
     pass
 
@@ -201,21 +245,26 @@ Fields:
   delivery times), human (wants a person), other (anything else).
 - order_id: an order number written in the message such as ORD-2001, else null.
 - topic: for policy_question only: returns, warranty, delivery, cancellation, address, refund, other. Else null.
-- reason: for refund only: damaged, expired, dead_on_arrival, change_of_mind, other. Else null.
+- reason: for refund only, and only if the customer states why: damaged, expired, dead_on_arrival, change_of_mind, other.
+  If the customer gives no reason, null. Never guess a reason.
 - item_hint: if the customer names one of the items from their own order list below, copy that item name exactly. Else null.
 - new_address: the new delivery address if the customer gives one, else null.
 Do not invent values. If unsure, use "other" or null."""
 
 
+MAX_OUT = 600      # the JSON record is about 60 tokens; this leaves room for brief thinking and caps the worst case
+
+
 class ModelReader:
     def __init__(self, client=None, model: str = "claude-haiku-5-5", timeout: float = 8.0,
                  clock: Callable[[], float] = time.monotonic, breaker_failures: int = 3, breaker_seconds: float = 30.0,
-                 price_in: float = 0.10, price_out: float = 0.50):
+                 price_in: float = 0.10, price_out: float = 0.50, guard: CostGuard | None = None):
         self.model, self.clock = model, clock
         self.price_in, self.price_out = price_in, price_out       # USD per million tokens (Haiku 5.5 list price)
         self.breaker_failures, self.breaker_seconds = breaker_failures, breaker_seconds
         self.failures, self.open_until = 0, 0.0
         self.client = client
+        self.guard = guard or CostGuard()
         if client is None:
             try:
                 import anthropic
@@ -233,12 +282,14 @@ class ModelReader:
     def read(self, text: str, own_orders: list[tuple[str, str]]) -> Understanding:
         if not self.available:
             raise ModelUnavailable("no client" if self.client is None else "circuit open")
+        if not self.guard.allow(self.worst_case(text)):
+            raise ModelUnavailable("cost limit")
         prompt = ("Customer's own orders (order id, item): " + json.dumps(own_orders, ensure_ascii=False)
                   + "\n\nMessage:\n<<<\n" + text[:1500] + "\n>>>")
         t0 = self.clock()
         try:
             resp = self.client.messages.create(
-                model=self.model, max_tokens=1024, system=SYSTEM,
+                model=self.model, max_tokens=MAX_OUT, system=SYSTEM,
                 messages=[{"role": "user", "content": prompt}],
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}})
             if resp.stop_reason == "refusal":
@@ -258,7 +309,13 @@ class ModelReader:
         u.tokens_in = getattr(resp.usage, "input_tokens", 0) or 0
         u.tokens_out = getattr(resp.usage, "output_tokens", 0) or 0
         u.latency_ms = int((self.clock() - t0) * 1000)
+        self.guard.record(self.cost(u.tokens_in, u.tokens_out))
         return u
+
+    def worst_case(self, text: str) -> float:
+        """Upper bound for one call: fixed prompt (2 characters per token, generous) plus the capped output."""
+        tin = (len(SYSTEM) + len(json.dumps(SCHEMA)) + min(len(text), 1500) + 600) / 2
+        return self.cost(int(tin), MAX_OUT)
 
     def _fail(self):
         self.failures += 1

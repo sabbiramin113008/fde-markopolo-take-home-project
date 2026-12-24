@@ -17,13 +17,14 @@ from starlette.concurrency import run_in_threadpool
 
 from fde.approvals import build_router, parse_approver_keys
 from fde.cleaning import clean_orders
+from fde.demo import Demo, build_router as build_demo_router
 from fde.events import EventConflict, EventPipeline, InvalidEvent
 from fde.agent import SupportAgent
 from fde.ledger import RefundLedger
 from fde.payments import PaymentClient
 from fde.policy import PolicyStore
 from fde.state import Store
-from fde.understand import ModelReader, Reader
+from fde.understand import CostGuard, ModelReader, Reader
 
 log = logging.getLogger("fde")
 
@@ -48,9 +49,18 @@ def create_app(db_path: str | None = None, orders_csv: str | None = None,
         ledger = RefundLedger(db_path, PaymentClient(payments_url)) if payments_url else None
         store = Store(db_path)
         # No API key means ModelReader has no client: the rules reader carries every message.
-        the_reader = reader or Reader(ModelReader(model=os.environ.get("FDE_MODEL", "claude-haiku-5-5")))
+        the_reader = reader or Reader(ModelReader(
+            model=os.environ.get("FDE_MODEL", "claude-haiku-5-5"),
+            guard=CostGuard(max_avg=float(os.environ.get("FDE_MAX_AVG_COST_USD", "0.005")),
+                            daily_usd=float(os.environ.get("FDE_DAILY_BUDGET_USD", "10")))))
         agent = SupportAgent(orders, store, PolicyStore(policy_dir), the_reader, ledger)
         app.state.pipeline = EventPipeline(db_path, agent.handle, **kw)
+        if os.environ.get("FDE_DEMO", "1") == "1":
+            # The demo has its own database and no ledger: it can never move money or touch real state.
+            demo_db = os.environ.get("FDE_DEMO_DB") or (db_path + ".demo")
+            demo_store = Store(demo_db)
+            demo_agent = SupportAgent(orders, demo_store, PolicyStore(policy_dir), the_reader, None)
+            app.state.demo = Demo(EventPipeline(demo_db, demo_agent.handle, **kw), demo_db)
         app.state.agent = agent
         app.state.store = store
         app.state.orders_loaded = len(orders.orders)
@@ -76,6 +86,7 @@ def create_app(db_path: str | None = None, orders_csv: str | None = None,
 
     app = FastAPI(title="FDE support agent", lifespan=lifespan)
     app.include_router(build_router())
+    app.include_router(build_demo_router())
 
     @app.get("/health")
     def health(request: Request):

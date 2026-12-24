@@ -13,7 +13,7 @@ from fde.cleaning import clean_orders
 from fde.ledger import RefundLedger
 from fde.policy import PolicyStore
 from fde.state import Store
-from fde.understand import ModelReader, Reader, ModelUnavailable, detect_language, guards, read_with_rules
+from fde.understand import CostGuard, ModelReader, Reader, ModelUnavailable, detect_language, guards, read_with_rules
 from tests.fake_provider import FakeProvider  # noqa: F401  (scriptable provider used by ledger tests)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,6 +158,40 @@ class UnderstandTests(unittest.TestCase):
         self.assertEqual(u.intent, "human")
 
 
+class CostGuardTests(unittest.TestCase):
+    OWN = [("ORD-2001", "Jamdani saree")]
+
+    def test_a_single_call_can_never_cost_more_than_a_fraction_of_the_limit(self):
+        m = ModelReader(FakeClient([]))
+        self.assertLess(m.worst_case("x" * 5000), 0.005 / 5)
+
+    def test_daily_cap_stops_the_model_and_the_rules_reader_takes_over(self):
+        probe = ModelReader(FakeClient([]))
+        g = CostGuard(daily_usd=probe.worst_case("cancel ORD-2001") * 1.1)      # room for exactly one call
+        m = ModelReader(FakeClient([rec(intent="cancel")] * 10), guard=g)
+        first = Reader(m).read("cancel ORD-2001", self.OWN)
+        self.assertEqual(first.source, "model+rules")
+        second = Reader(m).read("cancel ORD-2001", self.OWN)
+        self.assertTrue(second.degraded)                                         # cap reached: rules answered
+        self.assertIn("model_unavailable:cost limit", second.flags)
+        self.assertEqual((second.intent, m.client.calls), ("cancel", 1))
+
+    def test_average_limit_blocks_the_model(self):
+        g = CostGuard(max_avg=0.00001)                               # far below what one call costs
+        m = ModelReader(FakeClient([rec()] * 5), guard=g)
+        with self.assertRaises(ModelUnavailable):
+            m.read("hi", self.OWN)
+        self.assertEqual(m.client.calls, 0)
+
+    def test_the_cap_resets_each_day(self):
+        t = [0.0]
+        g = CostGuard(daily_usd=0.001, clock=lambda: t[0])
+        g.record(0.001)
+        self.assertFalse(g.allow(0.0005))
+        t[0] = 86400 + 1
+        self.assertTrue(g.allow(0.0005))
+
+
 class AgentTests(Base):
     def test_status_scoped_to_this_brand_and_phone(self):
         a = self.agent()
@@ -203,6 +237,13 @@ class AgentTests(Base):
         self.assertEqual(after["decision"]["policy_version"], "aurora@2026-11-15")
         self.assertIn("7", before["reply"]); self.assertIn("10", after["reply"])
         self.assertEqual(self.store.decision("p2")["policy_version"], "aurora@2026-11-15")
+
+    def test_a_return_question_about_an_item_they_do_not_own_gets_the_general_policy(self):
+        r = self.agent().handle(ev("q1", "kurti ta return korbo, koto din er moddhe?", sender="+8801799999999"))
+        self.assertEqual(r["decision"]["outcome"], "policy_returns_aurora")
+        only = Reader(None)
+        r = self.agent(only).handle(ev("q2", "Can I return a shirt? How many days?"))      # owner of saree and kurti, neither is a shirt
+        self.assertEqual(r["decision"]["outcome"], "policy_returns_aurora")
 
     def test_bytekart_warranty_never_states_a_duration(self):
         r = self.agent().handle(ev("w1", "Do you give 2 year warranty on the monitor?", tenant="bytekart", sender="+8801711000009"))

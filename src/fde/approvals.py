@@ -128,6 +128,12 @@ def build_router() -> APIRouter:
             x["sender"] = mask_phone(x["sender"])
         return {"approver": who.name, "cases": rows}
 
+    @r.get("/metrics")
+    def metrics(request: Request):
+        """Cost and latency per message, from the stored decisions. Same key and brand scoping."""
+        who = _approver(request)
+        return {"approver": who.name, **request.app.state.store.cost_summary(sorted(who.brands))}
+
     @r.get("/decisions/{event_id}")
     def decision(event_id: str, request: Request):
         """Audit view of one message: what was understood, decided, by whom, under which policy."""

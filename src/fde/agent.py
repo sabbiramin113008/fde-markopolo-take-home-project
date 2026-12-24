@@ -285,6 +285,8 @@ class SupportAgent:
         return Outcome("policy_unknown", case_kind="policy_gap", case_summary=f"{tenant}: no written rule for topic '{topic}'", **L)
 
     def _needs_order_quiet(self, u, mine):
+        if not (u.order_ids or u.item_hint):          # a general question: do not guess which order they mean
+            return None, None
         kind, order, _ = self._resolve(u, mine)
         return (order, None) if kind == "ok" else (None, None)
 

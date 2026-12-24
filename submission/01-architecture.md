@@ -62,8 +62,8 @@ Scale in numbers: 1M messages a day is about 12 a second on average and perhaps 
 ## Model choice and monthly cost
 
 1. A small, fast model (Haiku class) for reading the message, with `effort: low` and structured output. Rules cover the same task when the model is down, slow or refuses, and the quality drop is recorded on the decision.
-2. Estimate: about 600 input and 60 output tokens per message at USD 0.10 and 0.50 per million tokens is about USD 0.00009 a message, so roughly **USD 2,700 a month** at 1M messages a day if every message calls the model. That is 50 times under the USD 0.005 limit. I have not measured it with a live key, and adaptive thinking tokens would add to it. Rules-first handling of clear messages would cut it.
-3. Infrastructure at this size: Postgres (Multi-AZ, about USD 400), 4 to 8 small containers (about USD 300), queue and logs (about USD 200). Roughly **USD 3,600 a month** all in, before the payment provider's own fees.
+2. Measured with the live model: about 1,170 input and 55 output tokens per message, which costs about USD 0.00014 a message (63 evaluation messages cost USD 0.0084 in total, median latency 0.95 s). At 1M messages a day that is roughly **USD 4,100 a month** if every message calls the model, and 35 times under the USD 0.005 limit. The service enforces the limit in code: output is capped, a rolling average and a daily spend cap switch the model off and let the rules reader answer, and `/metrics` reports the real average from the stored decisions. Rules-first handling of clear messages, and caching the fixed prompt, would cut the bill.
+3. Infrastructure at this size: Postgres (Multi-AZ, about USD 400), 4 to 8 small containers (about USD 300), queue and logs (about USD 200). Roughly **USD 5,000 a month** all in, before the payment provider's own fees.
 
 ## Monitoring
 
