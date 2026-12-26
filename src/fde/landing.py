@@ -58,8 +58,16 @@ select{font:400 16px var(--font);color:var(--ink-strong);border:1px solid var(--
 .chips{display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 12px}
 .chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line-strong);background:#fff;color:var(--ink);font:400 14px/1.3 var(--font);cursor:pointer;text-align:left}
 @media (hover:hover){.chip:hover{background:var(--surface-muted)}}
-.photobar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 16px 12px}
-.photobar .hint{flex:1 1 100%;margin:0;font-size:13px;color:var(--ink-muted)}
+.tray{margin:0 16px 12px;padding:14px 16px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface-muted)}
+.tray[hidden]{display:none}
+.tray.wait{border-color:var(--accent);background:var(--warn-bg)}
+.tray h4{margin:0 0 10px;font:500 15px/1.3 var(--font);color:var(--ink-strong)}
+.tray .row2{display:flex;gap:8px;flex-wrap:wrap}
+.tray p{margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--ink-muted);max-width:60ch}
+.btn-attach{min-height:48px;padding:0 16px;font-size:15px}
+.btn-attach[aria-expanded=true]{background:var(--surface-muted)}
+.btn-attach .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);margin-left:8px}
+.btn-attach .dot[hidden]{display:none}
 .attached{display:flex;gap:12px;align-items:center;padding:0 16px 12px;font-size:14px;color:var(--ink-muted)}
 .attached[hidden]{display:none}
 .attached img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
@@ -70,6 +78,7 @@ form{display:flex;gap:8px;padding:12px 16px 16px;border-top:1px solid var(--line
 .field span{font-size:13px;color:var(--ink-muted)}
 input[type=text]{font:400 16px var(--font);color:var(--ink-strong);border:1px solid var(--line-strong);border-radius:10px;min-height:48px;padding:0 14px;width:100%}
 form .btn{align-self:flex-end}
+@media (max-width:560px){form .btn-primary{flex:1 1 100%}}
 .side{padding:20px}
 .side h3{margin:0 0 4px;font-weight:500;font-size:16px;color:var(--ink-strong)}
 .side p.hint{margin:0 0 16px;color:var(--ink-muted);font-size:14px}
@@ -114,15 +123,16 @@ BODY = """
 <div class="who"><label>Send as <select id="persona"><option value="customer">The customer</option><option value="stranger">A stranger</option></select></label><span id="phone"></span></div>
 <div class="log" id="log" aria-live="polite"><div class="empty" id="empty"><b>No messages yet.</b>Choose an example below or write your own, in any of the three languages.</div></div>
 <div class="chips" id="chips"></div>
-<div class="photobar">
-<button class="chip" type="button" id="sample">Use the sample photo (torn jeans)</button>
-<button class="chip" type="button" id="upload">Upload your own photo</button>
+<div class="tray" id="tray" hidden>
+<h4 id="tray-title">Attach a photo of the damaged item</h4>
+<div class="row2"><button class="chip" type="button" id="sample">Use the sample photo</button><button class="chip" type="button" id="upload">Upload from your device</button></div>
 <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
-<p class="hint">To try the photo check, first send a damage claim such as the first example, then send a photo. A model compares the photo with the item on the order. The sample is a pair of jeans, so on a saree or kurti order it shows the wrong-item path and asks for a clearer photo. Upload a photo of a torn saree or kurti to see a confirmed claim go to a person for approval. Sample photo: FreCha, Wikimedia Commons, CC BY-SA 4.0.</p>
+<p id="tray-note">The sample is a pair of torn jeans. On a saree or kurti order the model sees a different item and asks for a clearer photo. Upload a photo of a torn saree or kurti to see the claim go to a person for approval.</p>
 </div>
 <div class="attached" id="attached" hidden><img id="thumb" alt="Photo to send"><span id="pname"></span><button type="button" id="unattach">Remove photo</button></div>
 <form id="form" autocomplete="off">
 <label class="field"><span>Message</span><input type="text" id="text" maxlength="500" enterkeyhint="send"></label>
+<button class="btn btn-quiet btn-attach" type="button" id="attach" aria-expanded="false" aria-controls="tray">Attach photo<span class="dot" id="dot" hidden></span></button>
 <button class="btn btn-primary" type="submit" id="send">Send message</button>
 </form>
 </div>
@@ -142,7 +152,7 @@ BODY = """
 <div class="row"><h3>Money is written down first</h3><p>A refund is a database record with a stored idempotency key before any payment call. A timeout means unknown and is checked against the provider, so a retry can never pay twice.</p></div>
 </section>
 </main>
-<footer><div class="wrap">Built as a take-home project. Data is invented.</div></footer>
+<footer><div class="wrap">Built as a take-home project. Data is invented. Sample photo: FreCha, Wikimedia Commons, CC BY-SA 4.0.</div></footer>
 """
 
 SCRIPT = r"""
@@ -176,11 +186,16 @@ function renderBrand(){
 function clearLog(){
   $("log").replaceChildren(EMPTY);
   setDecision(null);
-  setPhoto(null);
+  setPhoto(null);openTray(false);$("dot").hidden=true;
 }
 let photo=null;
+function openTray(open,waiting){
+  $("tray").hidden=!open;$("attach").setAttribute("aria-expanded",String(open));
+  $("tray").className="tray"+(open&&waiting?" wait":"");
+  $("tray-title").textContent=waiting?"The agent is waiting for a photo":"Attach a photo of the damaged item";
+}
 function setPhoto(p,name){
-  photo=p;$("attached").hidden=!p;
+  photo=p;$("attached").hidden=!p;if(p){openTray(false);$("dot").hidden=true}
   if(p){$("thumb").src="data:"+p.media_type+";base64,"+p.data;$("pname").textContent=name||"Photo ready to send"}
 }
 const readAsDataUrl=b=>new Promise((ok,bad)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=bad;f.readAsDataURL(b)});
@@ -223,11 +238,14 @@ async function send(){
       body:JSON.stringify({tenant:brand,persona:$("persona").value,text,photo:sent})});
     const j=await r.json();
     if(!r.ok){wait.textContent=r.status===429?"Too many messages. Please wait a minute and try again.":(j.error||"Something went wrong.");}
-    else{wait.textContent=j.reply;setDecision({...j.decision,action:j.action,decided_by:j.decided_by})}
+    else{wait.textContent=j.reply;setDecision({...j.decision,action:j.action,decided_by:j.decided_by});
+      const need=["refund_need_photo","photo_unclear","refund_still_waiting_photo"].includes(j.decision&&j.decision.outcome);
+      $("dot").hidden=!need;if(need&&!photo)openTray(true,true)}
   }catch(e){wait.textContent="Could not reach the service."}
   $("send").disabled=false;$("log").scrollTop=1e6;input.focus({preventScroll:true});
 }
 $("form").onsubmit=e=>{e.preventDefault();send()};
+$("attach").onclick=()=>openTray($("tray").hidden,false);
 $("sample").onclick=async()=>{
   try{const r=await fetch("/demo/sample-photo.jpg");setPhoto(await toPhoto(await r.blob()),"Sample photo: torn jeans")}
   catch(e){addNote("Could not load the sample photo.")}};

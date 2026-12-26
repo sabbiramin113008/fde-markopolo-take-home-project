@@ -145,10 +145,10 @@ function mk(id){const e={id,children:[],value:"",textContent:"",className:"",dis
   e.children.forEach(x=>x.parentNode=null);e.children=[];e.append(...c)},
  remove(){if(e.parentNode){e.parentNode.children=e.parentNode.children.filter(x=>x!==e);e.parentNode=null}},
  setAttribute(){},focus(){},set onclick(f){e._c=f},get onclick(){return e._c}};return e}
-for(const id of ["tabs","phone","chips","log","empty","decision","persona","send","form","reset","text","sample","upload","file","attached","thumb","pname","unattach"])els[id]=mk(id);
+for(const id of ["tabs","phone","chips","log","empty","decision","persona","send","form","reset","text","sample","upload","file","attached","thumb","pname","unattach","tray","tray-title","attach","dot"])els[id]=mk(id);
 els.log.append(els.empty);els.persona.value="customer";
 global.document={getElementById:id=>(els[id]&&(id!=="empty"||els[id].parentNode))?els[id]:null,createElement:()=>mk("x")};
-global.bodies=[];global.fetch=async(u,o)=>{if(o&&o.body)bodies.push(JSON.parse(o.body));return {ok:true,status:200,json:async()=>({reply:"hi",decision:{outcome:"status"},action:null,decided_by:"rules"})}};
+global.bodies=[];global.fetch=async(u,o)=>{if(o&&o.body)bodies.push(JSON.parse(o.body));return {ok:true,status:200,json:async()=>({reply:"hi",decision:{outcome:global.nextOutcome||"status"},action:null,decided_by:"rules"})}};
 """
         tail = """
 (async()=>{els.text.value="hello";await send();els.persona.onchange();
@@ -158,6 +158,9 @@ global.bodies=[];global.fetch=async(u,o)=>{if(o&&o.body)bodies.push(JSON.parse(o
  setPhoto({media_type:"image/jpeg",data:"AAAA"},"x");els.text.value="";await send();
  const last=bodies[bodies.length-1];
  if(!last.photo||last.photo.data!=="AAAA"||last.text!=="Here is the photo.")throw new Error("photo not sent: "+JSON.stringify(last));
+ global.nextOutcome="refund_need_photo";els.text.value="claim";await send();
+ if(els.tray.hidden||els.dot.hidden)throw new Error("tray did not open when a photo was asked for");
+ global.nextOutcome=undefined;
  els.text.value="no photo";await send();
  if(bodies[bodies.length-1].photo!==null&&bodies[bodies.length-1].photo!==undefined)throw new Error("photo was not cleared");
  await els.reset.onclick();if(els.log.children[0]!==els.empty)throw new Error("reset");console.log("ok")})()
