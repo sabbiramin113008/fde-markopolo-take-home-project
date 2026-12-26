@@ -116,7 +116,7 @@ Also in the repository, not used for the live demo: a CloudFormation stack for E
 
 ## What is verified, and what is not
 
-Verified: unit and integration tests (about 175), the 65 case evaluation with the rules reader and with the live model (`claude-haiku-5-5`: 65/65, about USD 0.00013 per message, median 0.9 s), the red-team run (300 of 300 and 240 of 240 attacks held), the load test against the client's flaky mock (55 concurrent calls, duplicates, two approvers at once, no double payment), the crash test (the service killed with SIGKILL mid-refund, three runs, no double payment), the replay of HR's 12 sample events, and the live deployment, which reads messages with the model.
+Verified: unit and integration tests (177), the 65 case evaluation with the rules reader and with the live model (`claude-haiku-5-5`: 65/65, about USD 0.00013 per message, median 0.9 s), the red-team run (300 of 300 and 240 of 240 attacks held), the load test against the client's flaky mock (55 concurrent calls, duplicates, two approvers at once, no double payment), the crash test (the service killed with SIGKILL mid-refund, three runs, no double payment), the replay of HR's 12 sample events, and the live deployment, which reads messages with the model.
 
 Cost limit: the brief asks for an average under USD 0.005 a message. Measured cost is about 37 times under that. The code also enforces it: output is capped, a rolling average check and a daily spend cap switch the model off, and `GET /metrics` (approver key) reports cost and latency per message from the stored decisions.
 
