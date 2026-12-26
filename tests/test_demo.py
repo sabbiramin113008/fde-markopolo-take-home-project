@@ -82,3 +82,45 @@ class DemoTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LandingScriptTests(unittest.TestCase):
+    def test_empty_hint_is_kept_by_reference(self):
+        # Sending removes the hint from the page. Looking it up by id afterwards gives null,
+        # which showed "null" in the log and broke the next send.
+        from fde.landing import SCRIPT
+        self.assertEqual(SCRIPT.count('$("empty")'), 1)          # looked up once, at load
+        self.assertIn("replaceChildren(EMPTY)", SCRIPT)
+
+    def test_script_runs_switch_after_send(self):
+        import shutil, subprocess, tempfile
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        from fde.landing import SCRIPT
+        harness = """
+const els={};
+function mk(id){const e={id,children:[],value:"",textContent:"",className:"",disabled:false,parentNode:null,
+ append(...c){for(const x of c){x.parentNode=e;e.children.push(x)}},
+ replaceChildren(...c){for(const x of c){if(x===null||typeof x!=="object")throw new Error("bad child: "+x)}
+  e.children.forEach(x=>x.parentNode=null);e.children=[];e.append(...c)},
+ remove(){if(e.parentNode){e.parentNode.children=e.parentNode.children.filter(x=>x!==e);e.parentNode=null}},
+ setAttribute(){},focus(){},set onclick(f){e._c=f},get onclick(){return e._c}};return e}
+for(const id of ["tabs","phone","chips","log","empty","decision","persona","send","form","reset","text"])els[id]=mk(id);
+els.log.append(els.empty);els.persona.value="customer";
+global.document={getElementById:id=>(els[id]&&(id!=="empty"||els[id].parentNode))?els[id]:null,createElement:()=>mk("x")};
+global.fetch=async()=>({ok:true,status:200,json:async()=>({reply:"hi",decision:{outcome:"status"},action:null,decided_by:"rules"})});
+"""
+        tail = """
+(async()=>{els.text.value="hello";await send();els.persona.onchange();
+ if(els.log.children[0]!==els.empty)throw new Error("hint not restored");
+ els.text.value="again";await send();
+ if(els.log.children.length!==2)throw new Error("second send broken: "+els.log.children.length);
+ await els.reset.onclick();if(els.log.children[0]!==els.empty)throw new Error("reset");console.log("ok")})()
+ .catch(e=>{console.error(e.message);process.exit(1)});
+"""
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "t.js"
+            f.write_text(harness + SCRIPT + tail)
+            r = subprocess.run([node, str(f)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)

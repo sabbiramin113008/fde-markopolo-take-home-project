@@ -148,6 +148,7 @@ const BRANDS={
 };
 let brand="aurora";
 const $=id=>document.getElementById(id);
+const EMPTY=$("empty");
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 function renderBrand(){
   const tabs=$("tabs");tabs.replaceChildren();
@@ -159,7 +160,7 @@ function renderBrand(){
   for(const t of BRANDS[brand].chips){const c=el("button","chip",t);c.type="button";c.onclick=()=>{$("text").value=t;send()};chips.append(c)}
 }
 function clearLog(){
-  $("log").replaceChildren($("empty"));
+  $("log").replaceChildren(EMPTY);
   setDecision(null);
 }
 function setDecision(d){
@@ -177,7 +178,7 @@ function setDecision(d){
 async function send(){
   const input=$("text"),text=input.value.trim();if(!text)return;
   input.value="";$("send").disabled=true;
-  if($("empty").parentNode)$("empty").remove();
+  EMPTY.remove();
   $("log").append(el("div","msg me",text));
   const wait=el("div","msg bot","...");$("log").append(wait);$("log").scrollTop=1e6;
   try{
