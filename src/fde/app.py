@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from fde.approvals import build_router, parse_approver_keys
 from fde.cleaning import clean_orders
 from fde.dashboard import build_dashboard_router
-from fde.demo import Demo, build_router as build_demo_router
+from fde.demo import Demo, DemoLedger, NoPayments, build_router as build_demo_router
 from fde.events import EventConflict, EventPipeline, InvalidEvent
 from fde.agent import SupportAgent
 from fde.ledger import RefundLedger
@@ -62,10 +62,11 @@ def create_app(db_path: str | None = None, orders_csv: str | None = None,
         agent = SupportAgent(orders, store, PolicyStore(policy_dir), the_reader, ledger, photo_checker=photo)
         app.state.pipeline = EventPipeline(db_path, agent.handle, **kw)
         if os.environ.get("FDE_DEMO", "1") == "1":
-            # The demo has its own database and no ledger: it can never move money or touch real state.
+            # The demo has its own database and a ledger that cannot pay: it can never move money or touch real state.
             demo_db = os.environ.get("FDE_DEMO_DB") or (db_path + ".demo")
             demo_store = Store(demo_db)
-            demo_agent = SupportAgent(orders, demo_store, PolicyStore(policy_dir), the_reader, None)
+            demo_agent = SupportAgent(orders, demo_store, PolicyStore(policy_dir), the_reader,
+                                      DemoLedger(demo_db, NoPayments()), photo_checker=photo)
             app.state.demo = Demo(EventPipeline(demo_db, demo_agent.handle, **kw), demo_db)
         app.state.agent = agent
         app.state.store = store

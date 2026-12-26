@@ -59,7 +59,10 @@ class DemoTests(unittest.TestCase):
         order = self.app.state.orders.lookup("bytekart", "ORD-2005")
         self.assertEqual(main.effective_status(order), "placed")        # the real store is untouched
         self.assertNotEqual(self.app.state.demo.pipeline.db_path, self.app.state.pipeline.db_path)
-        self.assertIsNone(self.app.state.demo.pipeline.handler.__self__.ledger)   # the demo cannot move money
+        from fde.demo import DemoLedger, NoPayments
+        ledger = self.app.state.demo.pipeline.handler.__self__.ledger
+        self.assertIsInstance(ledger, DemoLedger)                  # the demo ledger cannot pay anyone
+        self.assertIsInstance(ledger.payments, NoPayments)
 
     def test_reset_restores_the_demo(self):
         self.chat("bytekart", "cancel ORD-2005")
@@ -79,9 +82,45 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(codes[:30], [200] * 30)
         self.assertEqual(codes[30:], [429, 429])
 
+    def photo(self, **kw):
+        import base64
+        from fde.sample_photo import JPEG
+        return {"media_type": "image/jpeg", "data": base64.b64encode(JPEG).decode(), **kw}
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_sample_photo_is_served_as_a_real_jpeg(self):
+        r = self.c.get("/demo/sample-photo.jpg")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["content-type"], "image/jpeg")
+        self.assertTrue(r.content.startswith(b"\xff\xd8"))
+        self.assertLess(len(r.content), 200_000)
+
+    def test_a_photo_reaches_the_agent_as_an_attachment(self):
+        # No damage claim was opened first, so the agent says the photo has nothing to attach to.
+        # That answer can only come from the photo path.
+        r = self.c.post("/demo/chat", json={"tenant": "aurora", "persona": "customer",
+                                            "text": "Here is the photo.", "photo": self.photo()})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["decision"]["outcome"], "photo_unmatched")
+
+    def test_a_photo_claim_waits_for_a_person_and_nothing_is_paid(self):
+        j = self.chat("aurora", "kurti te chhera ache, taka ferot chai ORD-2001").json()
+        self.assertEqual(j["decision"]["outcome"], "refund_need_photo")
+        r = self.c.post("/demo/chat", json={"tenant": "aurora", "persona": "customer",
+                                            "text": "Here is the photo.", "photo": self.photo()}).json()
+        self.assertEqual(r["decision"]["outcome"], "refund_submitted")
+        self.assertEqual(r["action"]["type"], "refund_requested")
+        ledger = self.app.state.demo.pipeline.handler.__self__.ledger
+        self.assertEqual(ledger.brand_summary("aurora")["pending_approvals"], 1)       # waiting for a person
+        self.assertEqual(self.app.state.ledger.brand_summary("aurora")["pending_approvals"] if self.app.state.ledger else 0, 0)
+        self.c.post("/demo/reset")
+        self.assertEqual(ledger.brand_summary("aurora")["pending_approvals"], 0)
+
+    def test_bad_photos_are_refused(self):
+        good = self.photo()
+        for bad in ({**good, "media_type": "text/html"}, {**good, "data": "not base64!!"},
+                    {**good, "data": "A" * 1_500_000}, {"media_type": "image/png"}, "x", {**good, "data": ""}):
+            r = self.c.post("/demo/chat", json={"tenant": "aurora", "text": "hi", "photo": bad})
+            self.assertEqual(r.status_code, 422, bad if not isinstance(bad, dict) else bad.get("media_type"))
 
 
 class LandingScriptTests(unittest.TestCase):
@@ -106,16 +145,21 @@ function mk(id){const e={id,children:[],value:"",textContent:"",className:"",dis
   e.children.forEach(x=>x.parentNode=null);e.children=[];e.append(...c)},
  remove(){if(e.parentNode){e.parentNode.children=e.parentNode.children.filter(x=>x!==e);e.parentNode=null}},
  setAttribute(){},focus(){},set onclick(f){e._c=f},get onclick(){return e._c}};return e}
-for(const id of ["tabs","phone","chips","log","empty","decision","persona","send","form","reset","text"])els[id]=mk(id);
+for(const id of ["tabs","phone","chips","log","empty","decision","persona","send","form","reset","text","sample","upload","file","attached","thumb","pname","unattach"])els[id]=mk(id);
 els.log.append(els.empty);els.persona.value="customer";
 global.document={getElementById:id=>(els[id]&&(id!=="empty"||els[id].parentNode))?els[id]:null,createElement:()=>mk("x")};
-global.fetch=async()=>({ok:true,status:200,json:async()=>({reply:"hi",decision:{outcome:"status"},action:null,decided_by:"rules"})});
+global.bodies=[];global.fetch=async(u,o)=>{if(o&&o.body)bodies.push(JSON.parse(o.body));return {ok:true,status:200,json:async()=>({reply:"hi",decision:{outcome:"status"},action:null,decided_by:"rules"})}};
 """
         tail = """
 (async()=>{els.text.value="hello";await send();els.persona.onchange();
  if(els.log.children[0]!==els.empty)throw new Error("hint not restored");
  els.text.value="again";await send();
  if(els.log.children.length!==2)throw new Error("second send broken: "+els.log.children.length);
+ setPhoto({media_type:"image/jpeg",data:"AAAA"},"x");els.text.value="";await send();
+ const last=bodies[bodies.length-1];
+ if(!last.photo||last.photo.data!=="AAAA"||last.text!=="Here is the photo.")throw new Error("photo not sent: "+JSON.stringify(last));
+ els.text.value="no photo";await send();
+ if(bodies[bodies.length-1].photo!==null&&bodies[bodies.length-1].photo!==undefined)throw new Error("photo was not cleared");
  await els.reset.onclick();if(els.log.children[0]!==els.empty)throw new Error("reset");console.log("ok")})()
  .catch(e=>{console.error(e.message);process.exit(1)});
 """
@@ -124,3 +168,6 @@ global.fetch=async()=>({ok:true,status:200,json:async()=>({reply:"hi",decision:{
             f.write_text(harness + SCRIPT + tail)
             r = subprocess.run([node, str(f)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
+
+if __name__ == "__main__":
+    unittest.main()

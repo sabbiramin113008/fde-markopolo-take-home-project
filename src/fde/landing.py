@@ -58,6 +58,13 @@ select{font:400 16px var(--font);color:var(--ink-strong);border:1px solid var(--
 .chips{display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 12px}
 .chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line-strong);background:#fff;color:var(--ink);font:400 14px/1.3 var(--font);cursor:pointer;text-align:left}
 @media (hover:hover){.chip:hover{background:var(--surface-muted)}}
+.photobar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 16px 12px}
+.photobar .hint{flex:1 1 100%;margin:0;font-size:13px;color:var(--ink-muted)}
+.attached{display:flex;gap:12px;align-items:center;padding:0 16px 12px;font-size:14px;color:var(--ink-muted)}
+.attached[hidden]{display:none}
+.attached img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.attached button{min-height:44px;padding:0 8px;background:none;border:0;color:var(--ink-muted);font:400 14px var(--font);text-decoration:underline;cursor:pointer}
+.pic{display:block;width:160px;max-width:100%;border-radius:8px;margin-bottom:6px}
 form{display:flex;gap:8px;padding:12px 16px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
 .field{flex:1 1 220px;display:flex;flex-direction:column;gap:4px}
 .field span{font-size:13px;color:var(--ink-muted)}
@@ -107,8 +114,15 @@ BODY = """
 <div class="who"><label>Send as <select id="persona"><option value="customer">The customer</option><option value="stranger">A stranger</option></select></label><span id="phone"></span></div>
 <div class="log" id="log" aria-live="polite"><div class="empty" id="empty"><b>No messages yet.</b>Choose an example below or write your own, in any of the three languages.</div></div>
 <div class="chips" id="chips"></div>
+<div class="photobar">
+<button class="chip" type="button" id="sample">Use the sample photo (torn jeans)</button>
+<button class="chip" type="button" id="upload">Upload your own photo</button>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
+<p class="hint">To try the photo check, first send a damage claim such as the first example, then send a photo. A model compares the photo with the item on the order. The sample is a pair of jeans, so on a saree or kurti order it shows the wrong-item path and asks for a clearer photo. Upload a photo of a torn saree or kurti to see a confirmed claim go to a person for approval. Sample photo: FreCha, Wikimedia Commons, CC BY-SA 4.0.</p>
+</div>
+<div class="attached" id="attached" hidden><img id="thumb" alt="Photo to send"><span id="pname"></span><button type="button" id="unattach">Remove photo</button></div>
 <form id="form" autocomplete="off">
-<label class="field"><span>Message</span><input type="text" id="text" maxlength="500" enterkeyhint="send" required></label>
+<label class="field"><span>Message</span><input type="text" id="text" maxlength="500" enterkeyhint="send"></label>
 <button class="btn btn-primary" type="submit" id="send">Send message</button>
 </form>
 </div>
@@ -162,6 +176,26 @@ function renderBrand(){
 function clearLog(){
   $("log").replaceChildren(EMPTY);
   setDecision(null);
+  setPhoto(null);
+}
+let photo=null;
+function setPhoto(p,name){
+  photo=p;$("attached").hidden=!p;
+  if(p){$("thumb").src="data:"+p.media_type+";base64,"+p.data;$("pname").textContent=name||"Photo ready to send"}
+}
+const readAsDataUrl=b=>new Promise((ok,bad)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=bad;f.readAsDataURL(b)});
+async function toPhoto(blob){
+  // Shrink in the browser so a phone photo stays well under the size limit.
+  const img=new Image();const src=await readAsDataUrl(blob);
+  await new Promise((ok,bad)=>{img.onload=ok;img.onerror=bad;img.src=src});
+  const k=Math.min(1,1024/Math.max(img.width,img.height)),c=document.createElement("canvas");
+  c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return {media_type:"image/jpeg",data:c.toDataURL("image/jpeg",0.82).split(",")[1]};
+}
+function addNote(t){
+  if(EMPTY.parentNode)EMPTY.remove();
+  $("log").append(el("div","msg bot",t));$("log").scrollTop=1e6;
 }
 function setDecision(d){
   const dl=$("decision");dl.replaceChildren();
@@ -176,14 +210,17 @@ function setDecision(d){
   add("Reader fell back",d.degraded?"yes":"no");
 }
 async function send(){
-  const input=$("text"),text=input.value.trim();if(!text)return;
-  input.value="";$("send").disabled=true;
+  const input=$("text"),sent=photo;let text=input.value.trim();
+  if(!text&&!sent)return;if(!text)text="Here is the photo.";
+  input.value="";$("send").disabled=true;setPhoto(null);
   EMPTY.remove();
-  $("log").append(el("div","msg me",text));
+  const mine=el("div","msg me");
+  if(sent){const im=el("img","pic");im.alt="Photo you sent";im.src="data:"+sent.media_type+";base64,"+sent.data;mine.append(im)}
+  mine.append(el("span","",text));$("log").append(mine);
   const wait=el("div","msg bot","...");$("log").append(wait);$("log").scrollTop=1e6;
   try{
     const r=await fetch("/demo/chat",{method:"POST",headers:{"content-type":"application/json"},
-      body:JSON.stringify({tenant:brand,persona:$("persona").value,text})});
+      body:JSON.stringify({tenant:brand,persona:$("persona").value,text,photo:sent})});
     const j=await r.json();
     if(!r.ok){wait.textContent=r.status===429?"Too many messages. Please wait a minute and try again.":(j.error||"Something went wrong.");}
     else{wait.textContent=j.reply;setDecision({...j.decision,action:j.action,decided_by:j.decided_by})}
@@ -191,6 +228,14 @@ async function send(){
   $("send").disabled=false;$("log").scrollTop=1e6;input.focus({preventScroll:true});
 }
 $("form").onsubmit=e=>{e.preventDefault();send()};
+$("sample").onclick=async()=>{
+  try{const r=await fetch("/demo/sample-photo.jpg");setPhoto(await toPhoto(await r.blob()),"Sample photo: torn jeans")}
+  catch(e){addNote("Could not load the sample photo.")}};
+$("upload").onclick=()=>$("file").click();
+$("file").onchange=async()=>{
+  const f=$("file").files[0];$("file").value="";if(!f)return;
+  try{setPhoto(await toPhoto(f),f.name)}catch(e){addNote("That file could not be read as a photo. Try a JPEG or PNG.")}};
+$("unattach").onclick=()=>setPhoto(null);
 $("persona").onchange=()=>{clearLog()};
 $("reset").onclick=async()=>{await fetch("/demo/reset",{method:"POST"});clearLog()};
 renderBrand();
