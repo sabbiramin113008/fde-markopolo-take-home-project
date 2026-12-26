@@ -43,6 +43,11 @@ class Alerts(unittest.TestCase):
         self.assertIn("approval_waiting", codes(pending_approvals=1, oldest_pending_seconds=5 * 3600))
         self.assertNotIn("approval_waiting", codes(pending_approvals=1, oldest_pending_seconds=600))
 
+    def test_reconcile_mismatch_is_critical(self):
+        lv = {a["code"]: a["level"] for a in alerts_for({**BASE, "reconcile_problems": 1}, LIM)}
+        self.assertEqual(lv, {"reconcile_mismatch": "critical"})
+        self.assertEqual(codes(reconcile_problems=0), set())
+
     def test_levels(self):
         lv = {a["code"]: a["level"] for a in alerts_for({**BASE, "failed": 2, "latency_ms_p95": 9000}, LIM)}
         self.assertEqual(lv, {"refund_failed": "critical", "slow": "warning"})

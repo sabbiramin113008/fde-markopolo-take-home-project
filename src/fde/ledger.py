@@ -281,10 +281,28 @@ class RefundLedger:
             except PaymentUnavailable:
                 continue
             if len(found) > 1:
-                problems.append({"refund_id": r["refund_id"], "problem": "duplicate_at_provider", "count": len(found)})
+                problems.append({"refund_id": r["refund_id"], "tenant": r["tenant"], "problem": "duplicate_at_provider", "count": len(found)})
             elif r["state"] == SUCCEEDED and len(found) == 0:
-                problems.append({"refund_id": r["refund_id"], "problem": "ledger_says_paid_provider_has_none"})
+                problems.append({"refund_id": r["refund_id"], "tenant": r["tenant"], "problem": "ledger_says_paid_provider_has_none"})
         return problems
+
+    def reconcile_and_record(self) -> list[dict]:
+        """Run the reconciliation, write each new mismatch to the audit trail once, and remember the result
+        so the dashboard can alert on it. The worker calls this at start-up and on a timer."""
+        problems = self.reconcile_all()
+        with self._db() as c:
+            for p in problems:
+                detail = json.dumps(p, ensure_ascii=False)
+                if not c.execute("SELECT 1 FROM refund_audit WHERE refund_id=? AND event='reconcile_problem' AND detail=?",
+                                 (p["refund_id"], detail)).fetchone():
+                    self._audit(c, p["refund_id"], "reconcile", "reconcile_problem", detail=p)
+        self.last_reconcile = {"at": self.clock(), "problems": problems}
+        return problems
+
+    def reconcile_problems(self, tenant: str) -> int:
+        """Mismatches found by the latest reconciliation for one brand."""
+        last = getattr(self, "last_reconcile", None)
+        return sum(1 for p in (last["problems"] if last else []) if p.get("tenant") == tenant)
 
     # ── reads ─────────────────────────────────────────────────────
     @staticmethod

@@ -107,6 +107,23 @@ class OrderingTests(Base):
             gap = c.execute("SELECT from_seq,to_seq FROM gaps").fetchone()
         self.assertEqual((gap["from_seq"], gap["to_seq"]), (1, 2))
 
+    def test_sweep_releases_a_held_message_without_the_customer_writing_again(self):
+        self.p.ingest(ev("e2", 2))                          # seq 1 never arrives
+        self.assertEqual(self.p.sweep(), [])                # too early: nothing runs
+        self.clock_now[0] += 31
+        self.assertEqual(self.p.sweep(), ["e2"])
+        self.assertEqual(self.calls, ["e2"])
+        self.assertEqual(self.p.get("e2")["status"], "done")
+        self.assertEqual(self.p.sweep(), [])                # nothing is run twice
+
+    def test_sweep_finishes_events_left_pending_by_a_crash(self):
+        self.p.ingest(ev("e1", 1))
+        with self.p._db() as c:
+            c.execute("UPDATE events SET status='pending' WHERE event_id='e1'")
+            c.execute("UPDATE conversations SET next_seq=1")
+        self.clock_now[0] += 31
+        self.assertEqual(self.p.sweep(), ["e1"])
+
     def test_early_message_is_not_skipped_before_the_hold_time(self):
         self.p.ingest(ev("e2", 2))
         self.clock_now[0] += 10

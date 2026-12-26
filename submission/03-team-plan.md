@@ -11,7 +11,7 @@
 
 ## What I will not build in two weeks
 
-1. Vision check of damage photos. A person approves every photo-based refund for now.
+1. Anything new on top of the photo check. A basic vision check of damage photos exists as an advisory step, and a person still approves every photo-based refund. The juniors do not extend it.
 2. Voice messages.
 3. Self-serve policy editing. Policy files are edited by us, with a review.
 4. More than one brand. We pilot with one.

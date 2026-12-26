@@ -7,7 +7,7 @@ Problems are in order of severity. Each has the comment I would post.
 ## Blockers
 
 1. **Retries without an idempotency key (lines 12 to 20).**
-   > Each retry is a new refund if the first request reached the provider. A timeout does not mean the money did not move. This is the same bug as the 18 Dec incident (12 orders paid twice, BDT 16,510). Create the refund record first with a stable id, send it as `Idempotency-Key` on every attempt, and after a timeout ask the provider's `GET /refunds` before sending again.
+   > Each retry is a new refund if the first request reached the provider. A timeout does not mean the money did not move. This is the same bug as the 18 Dec incident (12 orders paid twice, BDT 16,510). Create the refund record first with a stable id, send it as `Idempotency-Key` on every attempt, and after a timeout ask the provider's `GET /refunds` before sending again. Note that even without retries, calling `refund()` twice for the same order pays twice, because the function never checks whether the order is already `refunded`. Add a database rule that allows one live refund per order.
 
 2. **The order is marked `refunded` even when every attempt failed (lines 21 to 24).**
    > The loop has no success check. After three failures the code still updates the order and returns `ok`. The customer is told the refund happened and no money moved. Mark success only after the provider confirms, and keep a state for "unknown, being checked".

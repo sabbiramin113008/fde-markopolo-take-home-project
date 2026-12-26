@@ -162,6 +162,23 @@ class EventPipeline:
         with self._db() as c:
             return self._response(c, event_id) if self._row(c, event_id) else None
 
+    def sweep(self) -> list[str]:
+        """Run held messages whose gap has waited past hold_seconds, and anything left pending after a crash.
+        Without this a held message waits until the same customer writes again."""
+        with self._db() as c:
+            due = c.execute("SELECT tenant, sender FROM events WHERE status=? GROUP BY tenant, sender "
+                            "HAVING MIN(received_at) <= ?", (PENDING, self.clock() - self.hold_seconds)).fetchall()
+        ran: list[str] = []
+        for r in due:
+            with self._lock_for(r["tenant"], r["sender"]), self._db() as c:
+                ran += self._drain(c, r["tenant"], r["sender"])
+        return ran
+
+    def tenant_of(self, event_id: str) -> str | None:
+        with self._db() as c:
+            row = self._row(c, event_id)
+            return row["tenant"] if row else None
+
     # ── internals ─────────────────────────────────────────────────
     @staticmethod
     def _row(c, event_id):

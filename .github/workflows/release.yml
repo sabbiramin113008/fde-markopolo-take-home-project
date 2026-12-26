@@ -47,3 +47,28 @@ jobs:
           aws ssm get-command-invocation --command-id "$ID" --instance-id "${{ vars.FDE_INSTANCE_ID }}" \
               --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
           test "$(aws ssm get-command-invocation --command-id "$ID" --instance-id "${{ vars.FDE_INSTANCE_ID }}" --query Status --output text)" = Success
+
+  # The live demo runs on Lightsail. This job ships the tested commit there over SSH and rolls back on its own if
+  # the new image is not healthy. It runs only when the repository variable LIGHTSAIL_HOST and the secret
+  # LIGHTSAIL_SSH_KEY are set (Settings, Secrets and variables, Actions).
+  deploy-lightsail:
+    needs: gate
+    runs-on: ubuntu-latest
+    if: vars.LIGHTSAIL_HOST != ''
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ship the commit and deploy
+        env:
+          HOST: ${{ vars.LIGHTSAIL_HOST }}
+          SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+        run: |
+          install -m 600 /dev/null key.pem
+          printf '%s\n' "$SSH_KEY" > key.pem
+          OPTS="-i key.pem -o StrictHostKeyChecking=accept-new"
+          git archive --format=tar.gz HEAD -o src.tgz
+          scp $OPTS src.tgz "ubuntu@$HOST:/tmp/src.tgz"
+          ssh $OPTS "ubuntu@$HOST" 'cd /opt/fde/repo && tar -xzf /tmp/src.tgz && ln -sfn /opt/fde/repo/deploy /opt/fde/deploy'
+          TAG="v$(date +%Y%m%d%H%M%S)"
+          ssh $OPTS "ubuntu@$HOST" "set -e; cd /opt/fde/repo && sudo docker build -q -t fde-agent:$TAG . && sudo /opt/fde/deploy/deploy.sh fde-agent:$TAG"
+          rm -f key.pem

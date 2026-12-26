@@ -2,7 +2,7 @@
 # Create or update the Lightsail deployment from a laptop. This is the path the live demo uses.
 #
 #   AWS_PROFILE=personal deploy/lightsail.sh up  <orders.csv> <mock_payments.py> <domain>
-#   AWS_PROFILE=personal deploy/lightsail.sh ship                # build the current checkout on the server and deploy it
+#   AWS_PROFILE=personal deploy/lightsail.sh ship                # test, then build the last commit on the server and deploy it
 #   AWS_PROFILE=personal deploy/lightsail.sh rollback
 #
 # `up` makes: one Ubuntu 24.04 instance (micro_3_1, 1 GB), one static IP, ports 22/80/443.
@@ -19,13 +19,25 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ip() { aws lightsail get-static-ip --static-ip-name "$NAME-ip" --query staticIp.ipAddress --output text; }
 ssh_() { ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "ubuntu@$(ip)" "$@"; }
 
+# A release is the committed code, after the same gate CI runs. Nothing uncommitted can reach the server.
+gate() {
+  if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
+    echo "refusing to ship: there are uncommitted changes. Commit first, so the server runs exactly what git holds." >&2; exit 1
+  fi
+  if [ "${FDE_SKIP_GATE:-}" = "1" ]; then echo "WARNING: FDE_SKIP_GATE=1, tests and evaluation skipped" >&2; return; fi
+  local py="${FDE_PYTHON:-$ROOT/.venv/bin/python}"
+  (cd "$ROOT" && "$py" -W ignore -m unittest discover -s tests -t . && "$py" eval/run_eval.py --min 0.95 >/dev/null \
+    && "$py" eval/redteam.py --n 300 >/dev/null) || { echo "refusing to ship: tests, evaluation or red-team run failed" >&2; exit 1; }
+}
+
 upload_source() {
-  (cd "$ROOT" && git ls-files -co --exclude-standard | COPYFILE_DISABLE=1 tar -czf /tmp/fde-src.tgz -T -)
+  git -C "$ROOT" archive --format=tar.gz HEAD -o /tmp/fde-src.tgz
   scp -i "$KEY" /tmp/fde-src.tgz "ubuntu@$(ip):/tmp/src.tgz"
   ssh_ 'cd /opt/fde/repo && tar -xzf /tmp/src.tgz && ln -sfn /opt/fde/repo/deploy /opt/fde/deploy'
 }
 
 ship() {
+  gate
   upload_source
   local tag="v$(date +%Y%m%d%H%M%S)"
   ssh_ "set -e; cd /opt/fde/repo && sudo docker build -q -t fde-agent:$tag . && sudo /opt/fde/deploy/deploy.sh fde-agent:$tag"

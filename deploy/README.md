@@ -1,6 +1,12 @@
 # Deploying
 
-The live demo uses Lightsail: see `deploy/lightsail.sh` and the main README. The rest of this page describes the EC2 CloudFormation alternative, which has not been run end to end.
+The live demo uses Lightsail: see `deploy/lightsail.sh` and the main README.
+
+**Lightsail, as code.** `lightsail.cloudformation.yaml` defines the instance, the static IP and the ports (SSH only from the address you pass as `SshCidr`). It passes `cfn-lint` and has not been created as a stack; the live server was made by `lightsail.sh up`, which does the same steps. After the stack exists, copy the client's `orders.csv` and `mock_payments.py` to `/opt/fde/data`, write `/opt/fde/secrets.env`, and run `lightsail.sh ship`.
+
+**Releases to Lightsail.** `lightsail.sh ship` refuses uncommitted code and runs the unit tests, the evaluation gate and the red-team run before it ships the committed code. The `deploy-lightsail` job in `.github/workflows/release.yml` does the same from GitHub after the gate passes. It needs the repository variable `LIGHTSAIL_HOST` and the secret `LIGHTSAIL_SSH_KEY`, and has not been run. `rollback-lightsail.yml` runs `deploy.sh --rollback` over SSH.
+
+The rest of this page describes the EC2 CloudFormation alternative, which has not been run end to end.
 
 One small AWS instance (t4g.small), one encrypted data volume for SQLite, a fixed IP, HTTPS from Caddy at `https://<ip>.sslip.io`. The template is `cloudformation.yaml`. The service is one process on one SQLite file by design (see the main README, limits), so this is one box, not a cluster.
 

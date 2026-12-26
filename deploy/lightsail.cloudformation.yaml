@@ -1,0 +1,67 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  The server the live demo runs on, as code: one Lightsail instance (Ubuntu 24.04), one static IP, ports 22, 80 and 443.
+  After the stack is created, copy orders.csv and mock_payments.py to /opt/fde/data, write /opt/fde/secrets.env,
+  and run deploy/lightsail.sh ship. deploy/lightsail.sh up does the same steps by script. The EC2 template
+  (cloudformation.yaml) is the alternative for an account with a VPC.
+
+Parameters:
+  Name:
+    Type: String
+    Default: fde-agent
+  AvailabilityZone:
+    Type: String
+    Default: ap-south-1a
+  BundleId:
+    Type: String
+    Default: micro_3_1
+    Description: 1 GB, about USD 7 a month.
+  SshCidr:
+    Type: String
+    Description: The address range allowed to use SSH on port 22, for example 203.0.113.7/32. No default on purpose.
+    AllowedPattern: '^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$'
+
+Resources:
+  Instance:
+    Type: AWS::Lightsail::Instance
+    Properties:
+      InstanceName: !Ref Name
+      AvailabilityZone: !Ref AvailabilityZone
+      BlueprintId: ubuntu_24_04
+      BundleId: !Ref BundleId
+      UserData: |
+        #!/bin/bash
+        set -ex
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -y
+        apt-get install -y docker.io docker-compose-v2 curl
+        systemctl enable --now docker
+        mkdir -p /opt/fde/data /opt/fde/repo
+        chown -R ubuntu:ubuntu /opt/fde
+        touch /opt/fde/.ready
+      Networking:
+        Ports:
+          - FromPort: 22
+            ToPort: 22
+            Protocol: tcp
+            Cidrs: [!Ref SshCidr]
+          - FromPort: 80
+            ToPort: 80
+            Protocol: tcp
+          - FromPort: 443
+            ToPort: 443
+            Protocol: tcp
+      Tags:
+        - Key: project
+          Value: fde
+
+  StaticIp:
+    Type: AWS::Lightsail::StaticIp
+    Properties:
+      StaticIpName: !Sub "${Name}-ip"
+      AttachedTo: !Ref Instance
+
+Outputs:
+  Address:
+    Description: Point an A record (DNS only) for the domain at this address before the first ship.
+    Value: !GetAtt StaticIp.IpAddress

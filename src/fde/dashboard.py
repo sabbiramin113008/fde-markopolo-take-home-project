@@ -47,6 +47,9 @@ def alerts_for(m: dict, lim: dict) -> list[dict]:
             add("warning", "model_degraded", f"{rate:.0%} of replies ran without the model (limit {lim['degraded_rate']:.0%}).")
     if m["failed"]:
         add("critical", "refund_failed", f"{m['failed']} refund(s) failed or need a person to check the payment.")
+    if m.get("reconcile_problems"):
+        add("critical", "reconcile_mismatch",
+            f"The ledger and the payment provider disagree on {m['reconcile_problems']} refund(s). Check the audit trail.")
     if m["pending_approvals"] and m["oldest_pending_seconds"] > lim["pending_age_seconds"]:
         hours = m["oldest_pending_seconds"] // 3600
         add("warning", "approval_waiting", f"A refund has waited {hours} h for approval.")
@@ -65,7 +68,7 @@ def build_dashboard_router() -> APIRouter:
         per = st.store.brand_metrics(brands)
         rows = {}
         for b in brands:
-            m = {**per[b], **st.ledger.brand_summary(b)}
+            m = {**per[b], **st.ledger.brand_summary(b), "reconcile_problems": st.ledger.reconcile_problems(b)}
             m["alerts"] = alerts_for(m, lim)
             rows[b] = m
         return {"approver": who.name, "limits": lim, "brands": rows,

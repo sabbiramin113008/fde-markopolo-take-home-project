@@ -1,0 +1,23 @@
+name: rollback-lightsail
+# Manual. Puts the previous image back on the Lightsail server. The database is on its own folder, so no data moves.
+# Needs the repository variable LIGHTSAIL_HOST and the secret LIGHTSAIL_SSH_KEY.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: production
+    if: vars.LIGHTSAIL_HOST != ''
+    steps:
+      - name: Roll back
+        env:
+          HOST: ${{ vars.LIGHTSAIL_HOST }}
+          SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+        run: |
+          install -m 600 /dev/null key.pem
+          printf '%s\n' "$SSH_KEY" > key.pem
+          ssh -i key.pem -o StrictHostKeyChecking=accept-new "ubuntu@$HOST" 'sudo /opt/fde/deploy/deploy.sh --rollback'
+          rm -f key.pem

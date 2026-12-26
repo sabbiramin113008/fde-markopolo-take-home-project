@@ -45,6 +45,29 @@ class Base(unittest.TestCase):
         return self.led.get(rid)
 
 
+class ReconcileRecording(Base):
+    def test_a_duplicate_at_the_provider_is_recorded_once_and_counted_per_brand(self):
+        r = self.led.request(order(total=1450), PHONE, 1450)
+        self.run_until_done(r["refund_id"])
+        self.assertEqual(self.led.reconcile_and_record(), [])
+        self.assertEqual(self.led.reconcile_problems("aurora"), 0)
+        # The provider now holds a second refund for the same order (the 18 December pattern).
+        self.prov.done.append({"tenant": "aurora", "order_id": "ORD-2001", "amount_bdt": 1450, "refund_id": "extra"})
+        found = self.led.reconcile_and_record()
+        self.assertEqual([p["problem"] for p in found], ["duplicate_at_provider"])
+        self.assertEqual(self.led.reconcile_problems("aurora"), 1)
+        self.assertEqual(self.led.reconcile_problems("bytekart"), 0)
+        self.led.reconcile_and_record()                      # a second run must not write the same finding again
+        events = [a["event"] for a in self.led.audit(r["refund_id"])]
+        self.assertEqual(events.count("reconcile_problem"), 1)
+
+    def test_a_paid_refund_the_provider_does_not_know_is_flagged(self):
+        r = self.led.request(order(total=1450), PHONE, 1450)
+        self.run_until_done(r["refund_id"])
+        self.prov.done.clear()
+        self.assertEqual([p["problem"] for p in self.led.reconcile_and_record()], ["ledger_says_paid_provider_has_none"])
+
+
 class RequestRules(Base):
     def test_small_refund_is_auto_approved_and_sent_once(self):
         r = self.led.request(order(total=1450), PHONE, 1450)

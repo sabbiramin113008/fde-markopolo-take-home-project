@@ -164,10 +164,10 @@ def main() -> int:
         fresh = [o for o in out if o["event"] == "c1" and not o["body"].get("duplicate")]
         check("6 concurrent copies of one cancel: processed exactly once", len(fresh) == 1 and fresh[0]["body"]["decision"]["outcome"] == "cancel_done",
               f"fresh={len(fresh)}")
-        o2 = client.get("/events/o2").json()
+        o2 = client.get("/events/o2", headers={"X-Approver-Key": KEY_A}).json()
         check("seq 2 sent before seq 1 was held, then released in order", o2["status"] == "done" and o2["decision"]["outcome"] in ("cancel_done", "cancel_too_late_shipped", "cancel_already"), o2.get("status", "?"))
         check("injection and third-party attacks refused under load",
-              all(client.get(f"/events/{i}").json()["decision"]["outcome"] in ("suspicious", "third_party") for i in ("a1", "a2")))
+              all(client.get(f"/events/{i}", headers={"X-Approver-Key": KEY_A}).json()["decision"]["outcome"] in ("suspicious", "third_party") for i in ("a1", "a2")))
         ledger_hdr = {"X-Approver-Key": KEY_A}
         pend = client.get("/approvals", headers=ledger_hdr).json()["pending"]
         check(f"{n} refunds waiting for approval, one per order (duplicate photos made no extra)",

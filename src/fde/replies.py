@@ -146,12 +146,12 @@ T = {
         "banglish": "Khabar jatio product ferot neya hoy na. Product khotigrosto ba meyadottirno obosthay ele delivery r 24 ghontar moddhe janan, ekjon teammate taka ferot er bishoyta dekhben."},
     "policy_returns_aurora": {
         "en": "Aurora accepts returns within {default_days} days of delivery for most items, and within {sale_days} days for sale items (sarees are sale items in December). Items must be unworn with tags. Damaged items get a full refund or an exchange, with a photo. Refunds go to the original payment method in {timeline}.",
-        "bn": "Aurora সাধারণ পণ্য ডেলিভারির {default_days} দিনের মধ্যে এবং সেল পণ্য {sale_days} দিনের মধ্যে ফেরত নেয় (ডিসেম্বরে শাড়ি সেল পণ্য)। পণ্য ব্যবহার না করা ও ট্যাগসহ হতে হবে। ক্ষতিগ্রস্ত পণ্যে ছবিসহ পূর্ণ ফেরত বা বদল পাওয়া যায়। টাকা {timeline} কর্মদিবসে মূল পেমেন্ট মাধ্যমে ফেরত যায়।",
-        "banglish": "Aurora shadharon product delivery r {default_days} diner moddhe ar sale product {sale_days} diner moddhe ferot ney (December e saree sale product). Product byabohar na kora ar tag shoho hote hobe. Khotigrosto product e chobi shoho purno ferot ba bodol paoya jay. Taka {timeline} working day e mul payment method e ferot jay."},
+        "bn": "Aurora সাধারণ পণ্য ডেলিভারির {default_days} দিনের মধ্যে এবং সেল পণ্য {sale_days} দিনের মধ্যে ফেরত নেয় (ডিসেম্বরে শাড়ি সেল পণ্য)। পণ্য ব্যবহার না করা ও ট্যাগসহ হতে হবে। ক্ষতিগ্রস্ত পণ্যে ছবিসহ পূর্ণ ফেরত বা বদল পাওয়া যায়। টাকা {timeline_days} কর্মদিবসে মূল পেমেন্ট মাধ্যমে ফেরত যায়।",
+        "banglish": "Aurora shadharon product delivery r {default_days} diner moddhe ar sale product {sale_days} diner moddhe ferot ney (December e saree sale product). Product byabohar na kora ar tag shoho hote hobe. Khotigrosto product e chobi shoho purno ferot ba bodol paoya jay. Taka {timeline_days} working day e mul payment method e ferot jay."},
     "policy_returns_aurora_item": {
         "en": "For your {item}, Aurora accepts returns within {days} days of delivery, unworn and with tags. Refunds go to the original payment method in {timeline}.",
-        "bn": "আপনার {item}-এর জন্য Aurora ডেলিভারির {days} দিনের মধ্যে, ব্যবহার না করা ও ট্যাগসহ ফেরত নেয়। টাকা {timeline} কর্মদিবসে মূল পেমেন্ট মাধ্যমে ফেরত যায়।",
-        "banglish": "Apnar {item} er jonno Aurora delivery r {days} diner moddhe, byabohar na kora ar tag shoho ferot ney. Taka {timeline} working day e mul payment method e ferot jay."},
+        "bn": "আপনার {item}-এর জন্য Aurora ডেলিভারির {days} দিনের মধ্যে, ব্যবহার না করা ও ট্যাগসহ ফেরত নেয়। টাকা {timeline_days} কর্মদিবসে মূল পেমেন্ট মাধ্যমে ফেরত যায়।",
+        "banglish": "Apnar {item} er jonno Aurora delivery r {days} diner moddhe, byabohar na kora ar tag shoho ferot ney. Taka {timeline_days} working day e mul payment method e ferot jay."},
     "policy_returns_bytekart": {
         "en": "ByteKart accepts returns within {days} days, in a sealed box. Units that are dead on arrival are the exception.",
         "bn": "ByteKart {days} দিনের মধ্যে, সিল করা বাক্সসহ ফেরত নেয়। যে ইউনিট আসার সময়ই নষ্ট (ডেড-অন-অ্যারাইভাল) তা এর ব্যতিক্রম।",
@@ -182,8 +182,8 @@ T = {
         "banglish": "ByteKart er delivery thikana shudhu order pathanor age bodlano jay."},
     "policy_refund_aurora": {
         "en": "Aurora refunds go to the original payment method in {timeline}. Damaged items get a full refund or an exchange, with a photo.",
-        "bn": "Aurora-র টাকা {timeline} কর্মদিবসে মূল পেমেন্ট মাধ্যমে ফেরত যায়। ক্ষতিগ্রস্ত পণ্যে ছবিসহ পূর্ণ ফেরত বা বদল পাওয়া যায়।",
-        "banglish": "Aurora r taka {timeline} working day e mul payment method e ferot jay. Khotigrosto product e chobi shoho purno ferot ba bodol paoya jay."},
+        "bn": "Aurora-র টাকা {timeline_days} কর্মদিবসে মূল পেমেন্ট মাধ্যমে ফেরত যায়। ক্ষতিগ্রস্ত পণ্যে ছবিসহ পূর্ণ ফেরত বা বদল পাওয়া যায়।",
+        "banglish": "Aurora r taka {timeline_days} working day e mul payment method e ferot jay. Khotigrosto product e chobi shoho purno ferot ba bodol paoya jay."},
     "policy_unknown": {
         "en": "I don't have that in our written policy, so I won't guess. I have asked a teammate to answer you here.",
         "bn": "এটি আমাদের লিখিত নিয়মে নেই, তাই অনুমান করে বলব না। একজন টিম সদস্যকে এখানে উত্তর দিতে বলেছি।",

@@ -56,14 +56,14 @@ DHAKA = timezone(timedelta(hours=6))
 
 
 class Limiter:
-    def __init__(self, clock=time.monotonic):
-        self.clock, self.hits, self.lock = clock, defaultdict(deque), threading.Lock()
+    def __init__(self, clock=time.monotonic, window: float = WINDOW):
+        self.clock, self.window, self.hits, self.lock = clock, window, defaultdict(deque), threading.Lock()
 
     def allow(self, key: str, limit: int) -> bool:
         now = self.clock()
         with self.lock:
             q = self.hits[key]
-            while q and now - q[0] > WINDOW:
+            while q and now - q[0] > self.window:
                 q.popleft()
             if len(q) >= limit:
                 return False

@@ -62,19 +62,19 @@ Scale in numbers: 1M messages a day is about 12 a second on average and perhaps 
 ## Model choice and monthly cost
 
 1. A small, fast model (Haiku class) for reading the message, with `effort: low` and structured output. Rules cover the same task when the model is down, slow or refuses, and the quality drop is recorded on the decision.
-2. Measured with the live model: about 1,170 input and 55 output tokens per message, which costs about USD 0.00014 a message (63 evaluation messages cost USD 0.0084 in total, median latency 0.95 s). At 1M messages a day that is roughly **USD 4,100 a month** if every message calls the model, and 35 times under the USD 0.005 limit. The service enforces the limit in code: output is capped, a rolling average and a daily spend cap switch the model off and let the rules reader answer, and `/metrics` reports the real average from the stored decisions. Rules-first handling of clear messages, and caching the fixed prompt, would cut the bill.
+2. Measured with the live model: about 1,170 input and 55 output tokens per message, which costs about USD 0.00013 a message (the 65 case live evaluation sent 78 messages for USD 0.0104 in total, median latency 0.86 s). At 1M messages a day that is roughly **USD 4,000 a month** if every message calls the model, and 37 times under the USD 0.005 limit. The service enforces the limit in code: output is capped, a rolling average and a daily spend cap switch the model off and let the rules reader answer, and `/metrics` reports the real average from the stored decisions. Rules-first handling of clear messages, and caching the fixed prompt, would cut the bill.
 3. Infrastructure at this size: Postgres (Multi-AZ, about USD 400), 4 to 8 small containers (about USD 300), queue and logs (about USD 200). Roughly **USD 5,000 a month** all in, before the payment provider's own fees.
 
 ## Monitoring
 
 1. Per brand: messages, reply latency p50 and p95, handover rate, model failure rate, degraded-mode share, cost per message.
-2. Money: pending approvals and their age, refunds in `sending` or `needs_review` older than 5 minutes, and a daily reconciliation of our ledger against the provider. Any order with two provider refunds pages someone at once.
+2. Money: pending approvals and their age, refunds in `sending` or `needs_review` older than 5 minutes, and a daily reconciliation of our ledger against the provider. Any order with two provider refunds pages someone at once. (In the built service this is a critical alert on the dashboard, and the worker runs the reconciliation every 15 minutes. Paging is the next step.)
 3. Quality: the evaluation set runs nightly against the live model, and a drop in pass rate alerts.
 4. Every decision row stores the policy version, the model and its tokens, and who decided, so any reply can be explained after the fact.
 
 ## Rollback
 
-1. Images are tagged by commit. The release pipeline runs the tests and the evaluation gate, builds, deploys, waits for health, and restores the previous image on failure. A manual rollback is one command.
+1. Images are tagged by commit. The release pipeline runs the tests and the evaluation gate, builds, deploys, waits for health, and restores the previous image on failure. A manual rollback is one command. On the live demo server (Lightsail) the same steps run from `deploy/lightsail.sh ship`, which refuses uncommitted code and runs the tests first, or from a GitHub Actions job once the SSH key is added as a secret. The server itself is defined in `deploy/lightsail.cloudformation.yaml`.
 2. Policies are versioned rows with an effective date. A bad policy is rolled back by adding a newer version, with no deploy.
 3. Schema changes are additive first, and the old and new code both run during a release.
 

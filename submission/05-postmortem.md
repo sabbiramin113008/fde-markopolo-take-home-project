@@ -46,8 +46,8 @@ This is built in the new service and was tested against a provider that fails an
 3. **A timeout means unknown.** The worker asks the provider or retries with the same key. It never makes a new key.
 4. **Idempotent processing.** A decision stored for a message is returned, never redone. Workers claim a refund with a lease and a token, so a slow or stale worker cannot overwrite the new owner.
 5. **Deadlines and a fallback** on the model call, so processing time is bounded.
-6. **Tests of both incident patterns** run in CI: a provider slower than the client timeout, and a duplicate delivery with a slow first worker. Result of a 100 refund test against the mock provider: exactly one refund per order, no double payment.
-7. **Alerts and a daily reconciliation** of the ledger against the provider.
+6. **Tests of both incident patterns.** CI runs a retry after a timeout and a duplicate delivery with a slow first worker against a fake provider that answers after the caller gave up. HR's real mock is not in the repository, so the runs against it are local: a 100 refund test, the load test (`submission/08`) and a crash test that kills the service with SIGKILL mid-refund (`submission/12`). Result in all: one refund per order, no double payment.
+7. **Reconciliation and an alert.** At start-up and every 15 minutes the worker compares the ledger with the provider's list. A second refund for one order, or a paid refund the provider does not know, goes to the audit trail and shows as a critical alert on the dashboard. Paging a person (email or chat) is not built yet.
 
 ## Lessons
 

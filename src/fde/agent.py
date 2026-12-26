@@ -274,13 +274,14 @@ class SupportAgent:
         if tenant == "aurora" and topic in ("returns", "refund"):
             order, _ = self._needs_order_quiet(u, mine)
             tl = r["refund_timeline"]
+            tl_days = tl.split()[0]                     # "5-7" for the Bangla and Banglish templates
             if topic == "returns" and order:
                 sale = is_sale_item(r, order.item, order.order_date.month if order.order_date else None)
                 days = r["return_days"]["sale"] if sale and r["return_days"].get("sale") else r["return_days"]["default"]
-                return Outcome("policy_returns_aurora_item", {"item": order.item, "days": days, "timeline": tl}, **L)
+                return Outcome("policy_returns_aurora_item", {"item": order.item, "days": days, "timeline": tl, "timeline_days": tl_days}, **L)
             if topic == "returns":
-                return Outcome("policy_returns_aurora", {"default_days": r["return_days"]["default"], "sale_days": r["return_days"]["sale"] or r["return_days"]["default"], "timeline": tl}, **L)
-            return Outcome("policy_refund_aurora", {"timeline": tl}, **L)
+                return Outcome("policy_returns_aurora", {"default_days": r["return_days"]["default"], "sale_days": r["return_days"]["sale"] or r["return_days"]["default"], "timeline": tl, "timeline_days": tl_days}, **L)
+            return Outcome("policy_refund_aurora", {"timeline": tl, "timeline_days": tl_days}, **L)
         if tenant == "bytekart":
             if topic == "warranty":
                 return Outcome("policy_warranty_bytekart", **L)

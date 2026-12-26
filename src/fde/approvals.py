@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import time
 from dataclasses import dataclass
 
@@ -150,7 +151,7 @@ def build_router() -> APIRouter:
         who = _approver(request)
         row = _visible(request.app.state.ledger.get(refund_id), who)
         trail = [{"at": a["at"], "actor": a["actor"], "event": a["event"],
-                  "from": a["from_state"], "to": a["to_state"]}
+                  "from": a["from_state"], "to": a["to_state"], "detail": json.loads(a["detail"]) if a["detail"] else None}
                  for a in request.app.state.ledger.audit(refund_id)]
         return {**_card(request, row), "audit": trail}
 
