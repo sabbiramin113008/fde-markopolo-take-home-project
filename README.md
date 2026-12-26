@@ -81,7 +81,7 @@ Generates new prompt-injection, data-leak, impersonation and money-abuse attacks
     .venv/bin/python eval/replay_samples.py path/to/events.jsonl path/to/orders.csv          # rules reader, no cost
     .venv/bin/python eval/replay_samples.py path/to/events.jsonl path/to/orders.csv --live   # the real model reads
 
-Sends each line of HR's `events.jsonl` through the webhook in file order (duplicates and out-of-order lines included) and writes a table of outcomes. The result with the real model is `submission/11-sample-event-replay.md`. Add `--url https://agent-polo.sabbiramin.dev` to post to a running service instead, but only to one whose database is empty: a repeated event id with the same text is answered from the stored result and shows as ignored.
+Sends each line of HR's `events.jsonl` through the webhook in file order (duplicates and out-of-order lines included) and writes a table of outcomes. The result with the real model is `submission/07-evaluation-report.md`. Add `--url https://agent-polo.sabbiramin.dev` to post to a running service instead, but only to one whose database is empty: a repeated event id with the same text is answered from the stored result and shows as ignored.
 
 ## Load test
 
@@ -96,7 +96,7 @@ Starts the service and the client's flaky payment mock, fires 55 webhook calls a
 
     .venv/bin/python loadtest/crash_test.py        # about 1 to 2 minutes
 
-Approves refunds, then kills the real service with SIGKILL while a refund is being sent, restarts it on the same database, and audits the provider: one refund per order, the right amounts, nothing unapproved, and the audit trail shows the refunds resumed after the crash. Result: `submission/12-crash-test-report.md`. It shortens the recovery lease to 8 s; the default is 60 s.
+Approves refunds, then kills the real service with SIGKILL while a refund is being sent, restarts it on the same database, and audits the provider: one refund per order, the right amounts, nothing unapproved, and the audit trail shows the refunds resumed after the crash. Result: `submission/08-load-test-report.md`. It shortens the recovery lease to 8 s; the default is 60 s.
 
 ## Deploy and release
 
@@ -133,9 +133,8 @@ Where each item of the brief is:
 | Part A: service, `POST /webhook`, deployed | `src/fde/`, https://agent-polo.sabbiramin.dev |
 | 1. Order cleaning report | `submission/00-order-cleaning-report.md` |
 | 8. Evaluation (65 cases), cost and latency | `submission/07-evaluation-report.md`, `eval/` |
-| Load test | `submission/08-load-test-report.md`, `loadtest/run_load.py` |
-| Crash safety (kill mid-refund) | `submission/12-crash-test-report.md`, `loadtest/crash_test.py` |
-| Sample events through the webhook | `submission/11-sample-event-replay.md`, `eval/replay_samples.py` |
+| Load test and crash safety | `submission/08-load-test-report.md`, `loadtest/` |
+| Sample events through the webhook | `submission/07-evaluation-report.md`, `eval/replay_samples.py` |
 | Release: infrastructure as code, CI gate, rollback | `deploy/`, `.github/workflows/` |
 | Part B 1: architecture | `submission/01-architecture.md` |
 | Part B 2: code review | `submission/02-code-review.md` |
@@ -143,7 +142,5 @@ Where each item of the brief is:
 | Part B 4: client message | `submission/04-client-message.md` |
 | Incident postmortem | `submission/05-postmortem.md` |
 | AI tools and where they were wrong | `submission/06-ai-tools-and-where-they-were-wrong.md` |
-| Bonus: red-team run | `submission/09-red-team-report.md` |
-| Bonus: photo check | `submission/10-photo-check.md` |
-| Bonus: dashboard | `/dashboard`, README item 7 |
+| Bonus: photo check, dashboard, red-team run | `submission/09-bonus.md` |
 | Bonus: Bangla voice | not done |

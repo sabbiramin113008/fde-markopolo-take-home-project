@@ -14,12 +14,12 @@ First duplicate 02:02:41 (ORD-3004). Message m507 went to worker 1 at 02:04:08 (
 
 ## Root causes
 
-1. **No idempotency key**, though the provider supports one, so a retry was a new refund.
-2. **A timeout was treated as a failure.** The client waits 5 s, the provider finishes slow requests after about 8 s, and nothing asked it afterwards.
-3. **Visibility timeout (30 s) shorter than the slowest job (41 s)**, so the queue gave the message to a second worker.
-4. **Consumer not idempotent**, no deadline on the model call, and **no refund record or uniqueness rule**, so two refunds for one order were accepted.
-5. **No reconciliation** against the provider's list and **no alert** on a second refund.
-6. **The BDT 2,000 limit was the only control.** Every amount was under it, so no human saw any.
+1. No idempotency key, though the provider supports one, so a retry was a new refund.
+2. A timeout was treated as a failure. The client waits 5 s, the provider finishes slow requests after about 8 s, and nothing asked it afterwards.
+3. Visibility timeout (30 s) shorter than the slowest job (41 s), so the queue gave the message to a second worker.
+4. Consumer not idempotent, no deadline on the model call, and no refund record or uniqueness rule, so two refunds for one order were accepted.
+5. No reconciliation against the provider's list and no alert on a second refund.
+6. The BDT 2,000 limit was the only control. Every amount was under it, so no human saw any.
 
 ## Immediate fix
 
@@ -29,8 +29,8 @@ First duplicate 02:02:41 (ORD-3004). Message m507 went to worker 1 at 02:04:08 (
 
 ## The change that stops it happening again
 
-1. **A refund ledger** written before any call, with one live refund per brand and order, and a **stored idempotency key** sent on every attempt, including after a crash.
-2. **A timeout means unknown.** The worker asks the provider or retries with the same key, never a new one.
-3. **Idempotent processing.** A stored decision is returned, never redone, and a lease and token stop a stale worker overwriting the new owner. The model call has a deadline and rules fallback.
-4. **Reconciliation** at start-up and every 15 minutes, with a dashboard alert on a duplicate (paging is not built yet).
-5. **Tests of both patterns** against a late-answering fake provider, plus load and crash runs.
+1. A refund ledger written before any call, with one live refund per brand and order, and a stored idempotency key sent on every attempt, including after a crash.
+2. A timeout means unknown. The worker asks the provider or retries with the same key, never a new one.
+3. Idempotent processing. A stored decision is returned, never redone, and a lease and token stop a stale worker overwriting the new owner. The model call has a deadline and rules fallback.
+4. Reconciliation at start-up and every 15 minutes, with a dashboard alert on a duplicate (paging is not built yet).
+5. Tests of both patterns against a late-answering fake provider, plus load and crash runs.

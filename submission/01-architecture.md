@@ -1,6 +1,6 @@
 # Architecture: 200 brands, 1 million messages a day
 
-1M messages a day is about 12 a second on average and perhaps 120 at a sale peak. The hard parts are isolation, ordering and money, not throughput.
+This is the design for growth. The running prototype is one process on SQLite with the same rules. 1M messages a day is about 12 a second on average and perhaps 120 at a sale peak, so the hard parts are isolation, ordering and money.
 
 ## Diagram
 
@@ -55,14 +55,14 @@
 
 1. The edge inserts the event into Postgres (unique on `event_id`) and then enqueues, so a repeat delivery stops at the insert.
 2. SQS FIFO with group id `brand+phone` gives strict order per customer and full parallelism across customers. A gap in `seq` is held briefly, then skipped and logged.
-3. The visibility timeout is longer than the worst case (model 8 s, tools 10 s) and workers extend it. Consumers are idempotent: a stored decision for an `event_id` is returned, never redone. This fixes the incident's second cause.
+3. The visibility timeout is longer than the worst case (model call 8 s, payment call 15 s) and workers extend it. Consumers are idempotent: a stored decision for an `event_id` is returned, never redone. This fixes the incident's second cause.
 4. Refunds leave the agent path. A separate sender pool claims ledger rows with a lease, sends with a stored idempotency key, and reconciles with the provider's list after any timeout.
 
 ## Model choice and monthly cost
 
 1. A small model (Haiku class) reads the message, with `effort: low` and structured output. Rules do the same job when the model is down or slow, and the decision records the drop in quality.
-2. Measured live: about 1,170 input and 55 output tokens, USD 0.00013 a message (65 case evaluation: 78 messages, USD 0.0104, median 0.86 s). At 1M a day that is about **USD 4,000 a month**, 37 times under the USD 0.005 limit. Code enforces the limit: capped output, and a rolling average and daily cap that switch to rules.
-3. Postgres Multi-AZ (about USD 400), 4 to 8 containers (about USD 300), queue and logs (about USD 200): roughly **USD 5,000 a month** in total, before payment fees.
+2. Measured live: about 1,170 input and 55 output tokens, USD 0.00013 a message (65 case evaluation: 78 messages, USD 0.0104, median 0.86 s). At 1M a day that is about USD 4,000 a month, 37 times under the USD 0.005 limit. Code enforces the limit: capped output, and a rolling average and daily cap that switch to rules.
+3. Postgres Multi-AZ (about USD 400), 4 to 8 containers (about USD 300), queue and logs (about USD 200): roughly USD 5,000 a month in total, before payment fees.
 
 ## Monitoring
 
@@ -73,11 +73,11 @@
 
 ## Rollback
 
-1. Images are tagged by commit. The pipeline tests, runs the evaluation gate, deploys, waits for health, and restores the previous image on failure. The demo server uses `deploy/lightsail.sh ship`, which refuses uncommitted code.
+1. Images are tagged by commit. The pipeline tests, runs the evaluation gate, deploys, waits for health, and restores the previous image on failure. These deploy steps run only once the cloud account is set up in the repository, and they have not run yet. The demo server is deployed with `deploy/lightsail.sh ship`, which refuses uncommitted code and runs the same gate.
 2. Policies are versioned rows with an effective date, so a bad policy is undone by adding a newer version, with no deploy.
 3. Schema changes are additive first, so old and new code run together during a release.
 
 ## The two choices I am least sure about
 
-1. **Shared database with row level security, not one per brand.** It is cheap and simple, but one wrong tenant setting or one noisy brand affects everyone. I would start shared, add a cross-tenant test to CI, and move large or regulated brands to their own database later.
-2. **A small model plus rules for Banglish and Bangla.** Code makes every decision, which contains the risk, but I have not measured how often a small model misreads romanised Bangla in real traffic. If it is often wrong, staff time goes up. The nightly evaluation on real samples decides whether to move those messages up one model size.
+1. Shared database with row level security, not one per brand. It is cheap and simple, but one wrong tenant setting or one noisy brand affects everyone. I would start shared, add a cross-tenant test to CI, and move large or regulated brands to their own database later.
+2. A small model plus rules for Banglish and Bangla. Code makes every decision, which contains the risk, but I have not measured how often a small model misreads romanised Bangla in real traffic. If it is often wrong, staff time goes up. The nightly evaluation on real samples decides whether to move those messages up one model size.
