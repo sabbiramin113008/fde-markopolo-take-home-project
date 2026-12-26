@@ -1,8 +1,6 @@
 # Postmortem: customers refunded twice, 18 December
 
-**Summary.** Between 02:00 and 02:27 (+06:00) the old refund worker processed 60 refunds. **12 orders were paid twice, BDT 16,510 extra.** The other 48 were paid once. Finance found it, not monitoring. No customer data was exposed.
-
-**Source.** `incident/report.txt` and `worker.log`. The orders are not in the current export, so brands are unknown. Check the provider's records before reclaiming money.
+**Summary.** Between 02:00 and 02:27 (+06:00) the old worker processed 60 refunds. **12 orders were paid twice, BDT 16,510 extra.** Finance found it, not monitoring. No customer data was exposed. Source: `incident/report.txt` and `worker.log`. The orders are not in the current export, so check the provider's records before reclaiming money.
 
 ## Which orders, how much
 
@@ -12,33 +10,27 @@
 | B. Queue redelivery, slow first worker also pays | ORD-3007 (1,900), 3020 (1,600), 3033 (1,900), 3046 (1,600), 3059 (650) | 7,650 |
 | **Total** | **12 orders** | **16,510** |
 
-Timeline: 02:02:41 first read timeout (ORD-3004), and both requests pay. 02:04:08 worker 1 takes message m507 and its model call runs 41 s. At 02:04:41 worker 2 gets the same message, pays in 2 s, and worker 1 then pays again. Last duplicate 02:27:38 (ORD-3059).
+First duplicate 02:02:41 (ORD-3004). Message m507 went to worker 1 at 02:04:08 (model call 41 s), to worker 2 at 02:04:41 (paid in 2 s), and then worker 1 paid again. Last duplicate 02:27:38.
 
 ## Root causes
 
 1. **No idempotency key**, though the provider supports one, so a retry was a new refund.
-2. **A timeout was treated as a failure.** The client waits 5 s and the provider completes slow requests after about 8 s. Nothing asked the provider afterwards.
-3. **Visibility timeout (30 s) shorter than the slowest job (41 s)**, with no extension, so the queue rightly gave the message to a second worker.
-4. **Consumer not idempotent.** It paid without checking for an earlier refund and acknowledged only after paying.
-5. **No deadline on the model call.**
-6. **No refund record or uniqueness rule**, so two refunds for one order were accepted.
-7. **No reconciliation** against the provider's list, and **no alert** on a second refund.
-8. **The BDT 2,000 limit was the only control.** Every amount was under it, so no human saw any. A spend limit does not stop duplicates.
+2. **A timeout was treated as a failure.** The client waits 5 s, the provider finishes slow requests after about 8 s, and nothing asked it afterwards.
+3. **Visibility timeout (30 s) shorter than the slowest job (41 s)**, so the queue gave the message to a second worker.
+4. **Consumer not idempotent**, no deadline on the model call, and **no refund record or uniqueness rule**, so two refunds for one order were accepted.
+5. **No reconciliation** against the provider's list and **no alert** on a second refund.
+6. **The BDT 2,000 limit was the only control.** Every amount was under it, so no human saw any.
 
 ## Immediate fix
 
-1. Pause automatic refunds, or route all to a person, until the permanent fix is live.
-2. Get the provider's refunds for the 12 orders, confirm two each, recover or credit BDT 16,510, and tell finance.
-3. Send an idempotency key on every call, check for an existing refund first, raise the visibility timeout above the slowest job, and add a model deadline.
+1. Route all refunds to a person until the permanent fix is live.
+2. Confirm the 12 double payments with the provider, recover BDT 16,510, and tell finance.
+3. Send an idempotency key on every call, check for an earlier refund, raise the visibility timeout above 41 s, add a model deadline.
 
 ## The change that stops it happening again
 
-1. **A refund ledger.** One record per refund, written before any call, with one live refund per brand and order.
-2. **A stored idempotency key**, sent on every attempt, including after a crash.
-3. **A timeout means unknown.** The worker asks the provider or retries with the same key, never a new one.
-4. **Idempotent processing.** A stored decision is returned, never redone. Workers claim a refund with a lease and token, so a stale worker cannot overwrite the new owner.
-5. **Model deadline and rules fallback.**
-6. **Tests of both patterns** against a fake provider that answers late, plus local load and SIGKILL crash runs (`submission/08`, `12`): one refund per order.
-7. **Reconciliation and an alert** at start-up and every 15 minutes. A duplicate becomes a critical dashboard alert (paging is not built yet).
-
-**Lesson.** A timeout is not a failure, at-least-once delivery needs handlers that tolerate repeats, and a spend limit is not duplicate protection.
+1. **A refund ledger** written before any call, with one live refund per brand and order, and a **stored idempotency key** sent on every attempt, including after a crash.
+2. **A timeout means unknown.** The worker asks the provider or retries with the same key, never a new one.
+3. **Idempotent processing.** A stored decision is returned, never redone, and a lease and token stop a stale worker overwriting the new owner. The model call has a deadline and rules fallback.
+4. **Reconciliation** at start-up and every 15 minutes, with a dashboard alert on a duplicate (paging is not built yet).
+5. **Tests of both patterns** against a late-answering fake provider, plus load and crash runs.
