@@ -33,7 +33,7 @@
 
 19. **A final review against the brief found more, all made by the AI tool.** I asked a second review pass to check every line of the brief against the repository and the live server. It found:
     1. `GET /events/{id}` returned a customer's reply to anyone, with no key, which breaks "no customer may see another's data". Event ids can be guessed. It now needs an approver key for that brand.
-    2. My own smoke tests had left HR's sample events in the live database, so a reviewer replaying `events.jsonl` would get "ignored" with no reply. The live main database needs to be emptied before submission.
+    2. My own smoke tests had left HR's sample events in the live database, so a reviewer replaying `events.jsonl` would get "ignored" with no reply. I emptied the live main database before submission, with a backup kept on the server.
     3. The postmortem said a daily reconciliation and a duplicate-refund alert existed. The reconciliation function existed but nothing called it. It now runs every 15 minutes and raises a dashboard alert, and the postmortem says what is and is not built.
     4. The postmortem said the incident tests run in CI against the client's mock. CI cannot reach the mock. The wording is corrected, and a new test kills the real service with SIGKILL mid-refund (`submission/12`), because the "kill your service" requirement had only been simulated inside one process.
     5. The client message still said photos are not judged, after the photo check was built.
