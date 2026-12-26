@@ -143,4 +143,5 @@ Where each item of the brief is:
 | Incident postmortem | `submission/05-postmortem.md` |
 | AI tools and where they were wrong | `submission/06-ai-tools-and-where-they-were-wrong.md` |
 | Bonus: photo check, dashboard, red-team run | `submission/09-bonus.md` |
+| Video (2:58, the running system and one failure case) | `submission/10-demo-video.mp4`, captions in `submission/10-demo-video.srt` |
 | Bonus: Bangla voice | not done |
